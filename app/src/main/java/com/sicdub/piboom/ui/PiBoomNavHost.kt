@@ -1,11 +1,16 @@
 package com.sicdub.piboom.ui
 
+import android.Manifest
 import android.app.Activity
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +23,8 @@ import com.sicdub.piboom.data.AppRepository
 import com.sicdub.piboom.data.CredentialRepository
 import com.sicdub.piboom.data.CredentialSyncResult
 import com.sicdub.piboom.model.Bookmarklet
+import com.sicdub.piboom.model.BookmarkletPlacement
+import com.sicdub.piboom.notifications.DmNotificationManager
 import com.sicdub.piboom.ui.bookmarklets.BookmarkletImporterSheet
 import com.sicdub.piboom.ui.bookmarklets.BookmarkletManagerScreen
 import com.sicdub.piboom.ui.browser.PiBrowserScreen
@@ -41,22 +48,56 @@ private enum class AppScreen {
 fun PiBoomRoot(
     appRepository: AppRepository,
     credentialRepository: CredentialRepository,
-    assetCache: PiAssetCache
+    assetCache: PiAssetCache,
+    incomingNavigationUrl: String?,
+    onConsumeIncomingNavigation: () -> Unit
 ) {
     val appState by appRepository.state.collectAsStateWithLifecycle()
     val accounts by credentialRepository.accounts.collectAsStateWithLifecycle()
     val cacheMetrics by assetCache.metrics.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
-    val activity = LocalContext.current as? Activity
+    val context = LocalContext.current
+    val activity = context as? Activity
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentScreen by remember { mutableStateOf(AppScreen.BROWSER) }
     var currentBrowserUrl by remember { mutableStateOf(appState.settings.homeUrl) }
+    var pendingBrowserNavUrl by remember { mutableStateOf<String?>(null) }
 
     var importerSheetOpen by remember { mutableStateOf(false) }
-    var importerInitialRowId by remember { mutableStateOf(appState.settings.activeRowId) }
+    var importerInitialPlacement by remember { mutableStateOf(BookmarkletPlacement.BOTTOM_BAR) }
     var editingBookmarklet by remember { mutableStateOf<Bookmarklet?>(null) }
+
+    LaunchedEffect(incomingNavigationUrl) {
+        if (!incomingNavigationUrl.isNullOrBlank()) {
+            currentScreen = AppScreen.BROWSER
+            pendingBrowserNavUrl = incomingNavigationUrl
+            onConsumeIncomingNavigation()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            appRepository.setDmNotificationsEnabled(true)
+            DmNotificationManager.syncSchedule(
+                context = context,
+                enabled = true,
+                intervalMinutes = appState.settings.dmCheckIntervalMinutes
+            )
+            scope.launch {
+                snackbarHostState.showSnackbar("DM-Benachrichtigungen aktiviert.")
+            }
+        } else {
+            appRepository.setDmNotificationsEnabled(false)
+            DmNotificationManager.syncSchedule(context, false, appState.settings.dmCheckIntervalMinutes)
+            scope.launch {
+                snackbarHostState.showSnackbar("Benachrichtigungs-Berechtigung wurde nicht erteilt.")
+            }
+        }
+    }
 
     PiBoomTheme(
         themeMode = appState.settings.themeMode,
@@ -83,17 +124,21 @@ fun PiBoomRoot(
                 assetCache = assetCache,
                 isDarkTheme = isDark,
                 currentUrl = currentBrowserUrl,
+                pendingNavigationUrl = pendingBrowserNavUrl,
+                onConsumePendingNavigation = { pendingBrowserNavUrl = null },
                 onCurrentUrlChange = { currentBrowserUrl = it },
                 snackbarHostState = snackbarHostState,
-                onSelectRow = { appRepository.setActiveRow(it) },
-                onOpenImport = { rowId ->
+                onMoveBookmarklet = { id, targetPlacement, targetIndex ->
+                    appRepository.moveBookmarklet(id, targetPlacement, targetIndex)
+                },
+                onOpenImport = { placement ->
                     editingBookmarklet = null
-                    importerInitialRowId = rowId
+                    importerInitialPlacement = placement
                     importerSheetOpen = true
                 },
                 onEditBookmarklet = { bm ->
                     editingBookmarklet = bm
-                    importerInitialRowId = bm.rowId
+                    importerInitialPlacement = bm.placement
                     importerSheetOpen = true
                 },
                 onSetCurrentAsHome = { url ->
@@ -111,6 +156,49 @@ fun PiBoomRoot(
                     credentialRepository.markAccountUsed(account.id)
                     appRepository.setActiveAccountId(account.id)
                     runJs(credentialRepository.buildLoginAutofillScript(account))
+                },
+                onSaveCapturedWebLogin = { username, password ->
+                    scope.launch {
+                        val host = activity
+                        if (host != null) {
+                            val (saved, result) = credentialRepository.saveWithAndroidCredentialManager(
+                                activity = host,
+                                label = username,
+                                username = username,
+                                password = password
+                            )
+                            appRepository.setActiveAccountId(saved.id)
+                            val msg = when (result) {
+                                CredentialSyncResult.SavedToSystemAndVault ->
+                                    "Login „$username“ lokal & im Android Credential Manager gespeichert."
+                                is CredentialSyncResult.SavedToVaultOnly ->
+                                    "Login „$username“ sicher lokal gespeichert."
+                            }
+                            snackbarHostState.showSnackbar(msg)
+                        } else {
+                            val saved = credentialRepository.addOrUpdateAccount(
+                                label = username,
+                                username = username,
+                                password = password
+                            )
+                            appRepository.setActiveAccountId(saved.id)
+                            snackbarHostState.showSnackbar("Login „$username“ sicher lokal gespeichert.")
+                        }
+                    }
+                },
+                onUnreadCountObserved = { unread ->
+                    val prev = appState.settings.lastNotifiedUnreadCount
+                    if (appState.settings.dmNotificationsEnabled && unread > prev) {
+                        val label = accounts.find { it.id == appState.settings.activeAccountId }?.label
+                        DmNotificationManager.showDmNotification(
+                            context = context,
+                            accountLabel = label,
+                            unreadCount = unread
+                        )
+                    }
+                    if (unread != prev) {
+                        appRepository.setLastNotifiedUnreadCount(unread)
+                    }
                 },
                 onLoadFromSystemCredentialManager = { runJs ->
                     val host = activity ?: return@PiBrowserScreen
@@ -164,16 +252,54 @@ fun PiBoomRoot(
                         onOpenBookmarkletManager = { currentScreen = AppScreen.BOOKMARKLET_MANAGER },
                         onOpenBookmarkletImport = {
                             editingBookmarklet = null
-                            importerInitialRowId = appState.settings.activeRowId
+                            importerInitialPlacement = BookmarkletPlacement.BOTTOM_BAR
                             importerSheetOpen = true
                         },
                         onOpenQuicklinksManager = { currentScreen = AppScreen.QUICKLINKS_MANAGER },
                         onOpenCredentialsManager = { currentScreen = AppScreen.CREDENTIALS },
+                        onToggleDmNotifications = { enable ->
+                            if (enable) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !DmNotificationManager.hasNotificationPermission(context)
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    appRepository.setDmNotificationsEnabled(true)
+                                    DmNotificationManager.syncSchedule(
+                                        context = context,
+                                        enabled = true,
+                                        intervalMinutes = appState.settings.dmCheckIntervalMinutes
+                                    )
+                                }
+                            } else {
+                                appRepository.setDmNotificationsEnabled(false)
+                                DmNotificationManager.syncSchedule(
+                                    context = context,
+                                    enabled = false,
+                                    intervalMinutes = appState.settings.dmCheckIntervalMinutes
+                                )
+                            }
+                        },
+                        onSetDmIntervalMinutes = { mins ->
+                            appRepository.setDmCheckIntervalMinutes(mins)
+                            if (appState.settings.dmNotificationsEnabled) {
+                                DmNotificationManager.syncSchedule(context, true, mins)
+                            }
+                        },
+                        onSendTestNotification = {
+                            val label = accounts.find { it.id == appState.settings.activeAccountId }?.label
+                            DmNotificationManager.showDmNotification(
+                                context = context,
+                                accountLabel = label,
+                                unreadCount = 1,
+                                isTest = true
+                            )
+                        },
                         onSetPrefetchEnabled = { appRepository.setPrefetchEnabled(it) },
                         onClearCache = {
                             assetCache.clearCache()
                             scope.launch {
-                                snackbarHostState.showSnackbar("Asset-Cache geleert.")
+                                snackbarHostState.showSnackbar("RAM- & Disk-Cache geleert.")
                             }
                         }
                     )
@@ -181,31 +307,37 @@ fun PiBoomRoot(
 
                 AppScreen.BOOKMARKLET_MANAGER -> {
                     BookmarkletManagerScreen(
-                        rows = appState.rows,
-                        bookmarklets = appState.bookmarklets,
+                        bottomBookmarklets = appState.bottomBarBookmarklets,
+                        sidebarBookmarklets = appState.sidebarBookmarklets,
                         isDarkTheme = isDark,
                         onBack = { currentScreen = AppScreen.SETTINGS },
-                        onAddBookmarklet = { rowId ->
+                        onAddBookmarklet = { placement ->
                             editingBookmarklet = null
-                            importerInitialRowId = rowId
+                            importerInitialPlacement = placement
                             importerSheetOpen = true
                         },
                         onEditBookmarklet = { bm ->
                             editingBookmarklet = bm
-                            importerInitialRowId = bm.rowId
+                            importerInitialPlacement = bm.placement
                             importerSheetOpen = true
                         },
                         onDeleteBookmarklet = { appRepository.deleteBookmarklet(it) },
-                        onMoveBookmarkletWithinRow = { id, delta ->
-                            appRepository.moveBookmarkletWithinRow(id, delta)
+                        onMoveWithinPlacement = { id, delta ->
+                            appRepository.moveBookmarkletWithinPlacement(id, delta)
                         },
-                        onMoveBookmarkletToRow = { id, targetRow ->
-                            appRepository.moveBookmarkletToRow(id, targetRow)
-                        },
-                        onAddRow = { appRepository.addRow(it) },
-                        onRenameRow = { id, name -> appRepository.renameRow(id, name) },
-                        onMoveRow = { id, delta -> appRepository.moveRow(id, delta) },
-                        onDeleteRow = { appRepository.deleteRow(it) }
+                        onSwapPlacement = { bm ->
+                            val target = if (bm.placement == BookmarkletPlacement.BOTTOM_BAR) {
+                                BookmarkletPlacement.SIDEBAR
+                            } else {
+                                BookmarkletPlacement.BOTTOM_BAR
+                            }
+                            val targetIdx = if (target == BookmarkletPlacement.BOTTOM_BAR) {
+                                appState.bottomBarBookmarklets.size
+                            } else {
+                                0
+                            }
+                            appRepository.moveBookmarklet(bm.id, target, targetIdx)
+                        }
                     )
                 }
 
@@ -294,22 +426,16 @@ fun PiBoomRoot(
         }
 
         if (importerSheetOpen) {
-            val rowCounts = remember(appState.bookmarklets, appState.rows) {
-                appState.rows.associate { row ->
-                    row.id to appState.bookmarklets.count { it.rowId == row.id }
-                }
-            }
             BookmarkletImporterSheet(
-                rows = appState.rows,
-                rowCounts = rowCounts,
-                initialRowId = importerInitialRowId,
+                bottomBarCount = appState.bottomBarBookmarklets.size,
+                initialPlacement = importerInitialPlacement,
                 editingBookmarklet = editingBookmarklet,
                 isDarkTheme = isDark,
                 onDismiss = {
                     importerSheetOpen = false
                     editingBookmarklet = null
                 },
-                onSave = { existingId, name, rawCode, iconKey, customBadge, colorKey, rowId ->
+                onSave = { existingId, name, rawCode, iconKey, customBadge, colorKey, placement ->
                     appRepository.addOrUpdateBookmarklet(
                         existingId = existingId,
                         name = name,
@@ -317,9 +443,8 @@ fun PiBoomRoot(
                         iconKey = iconKey,
                         customBadgeText = customBadge,
                         colorKey = colorKey,
-                        rowId = rowId
+                        placement = placement
                     )
-                    appRepository.setActiveRow(rowId)
                     scope.launch {
                         snackbarHostState.showSnackbar("Bookmarklet „$name“ gespeichert.")
                     }

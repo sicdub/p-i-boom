@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,11 +33,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +51,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,20 +59,32 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sicdub.piboom.data.BookmarkletParser
 import com.sicdub.piboom.model.Bookmarklet
+import com.sicdub.piboom.model.BookmarkletPlacement
 import com.sicdub.piboom.model.PersistedAppState
 import com.sicdub.piboom.model.SavedAccount
+import com.sicdub.piboom.notifications.DmNotificationManager
 import com.sicdub.piboom.web.CacheMetrics
 import com.sicdub.piboom.web.PiAssetCache
 import com.sicdub.piboom.web.PiDarkModeCss
+import com.sicdub.piboom.web.PiLoginCaptureBridge
+import com.sicdub.piboom.web.PiPreloadBridge
 import com.sicdub.piboom.web.PiUrlPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,6 +92,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.roundToInt
+
+private data class PendingCapturedLogin(
+    val username: String,
+    val password: String
+)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -84,35 +108,48 @@ fun PiBrowserScreen(
     assetCache: PiAssetCache,
     isDarkTheme: Boolean,
     currentUrl: String,
+    pendingNavigationUrl: String?,
+    onConsumePendingNavigation: () -> Unit,
     onCurrentUrlChange: (String) -> Unit,
     snackbarHostState: SnackbarHostState,
-    onSelectRow: (String) -> Unit,
-    onOpenImport: (String) -> Unit,
+    onMoveBookmarklet: (bookmarkletId: String, targetPlacement: BookmarkletPlacement, targetIndex: Int) -> Unit,
+    onOpenImport: (BookmarkletPlacement) -> Unit,
     onEditBookmarklet: (Bookmarklet) -> Unit,
     onSetCurrentAsHome: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenQuicklinksEditor: () -> Unit,
     onOpenCredentialsSettings: () -> Unit,
     onSelectAccountForFill: (SavedAccount, (String) -> Unit) -> Unit,
+    onSaveCapturedWebLogin: (username: String, password: String) -> Unit,
+    onUnreadCountObserved: (Int) -> Unit,
     onLoadFromSystemCredentialManager: ((String) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val json = remember { Json { ignoreUnknownKeys = true } }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
     var quicklinksOpen by remember { mutableStateOf(false) }
+    var leftSidebarOpen by remember { mutableStateOf(false) }
     var accountSheetOpen by remember { mutableStateOf(false) }
     var lastExecutedBookmarkletId by remember { mutableStateOf<String?>(null) }
+    var pendingCapturedLogin by remember { mutableStateOf<PendingCapturedLogin?>(null) }
+    var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
 
-    val activeRowId = appState.settings.activeRowId
-    val rowBookmarklets = remember(appState.bookmarklets, activeRowId) {
-        appState.bookmarklets
-            .filter { it.rowId == activeRowId }
-            .sortedBy { it.orderInRow }
-    }
+    val dragState = rememberBookmarkletDragState()
+
+    val latestAccounts by rememberUpdatedState(accounts)
+    val latestCurrentUrl by rememberUpdatedState(currentUrl)
+    val latestPrefetchEnabled by rememberUpdatedState(appState.settings.prefetchEnabled)
+    val latestDmEnabled by rememberUpdatedState(appState.settings.dmNotificationsEnabled)
+
+    val bottomBookmarklets = appState.bottomBarBookmarklets
+    val sidebarBookmarklets = appState.sidebarBookmarklets
+
     val activeAccount = remember(accounts, appState.settings.activeAccountId) {
         accounts.find { it.id == appState.settings.activeAccountId } ?: accounts.firstOrNull()
     }
@@ -123,9 +160,24 @@ fun PiBrowserScreen(
         webViewRef?.evaluateJavascript(PiDarkModeCss.buildToggleScript(shouldAdaptDark), null)
     }
 
+    LaunchedEffect(pendingNavigationUrl, webViewRef) {
+        val target = pendingNavigationUrl ?: return@LaunchedEffect
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (PiUrlPolicy.isPonyIslandUrl(target)) {
+            pageError = null
+            onCurrentUrlChange(target)
+            wv.loadUrl(target)
+        }
+        onConsumePendingNavigation()
+    }
+
     // Preserve Android predictive Back & in-page WebView history
-    BackHandler(enabled = quicklinksOpen || (webViewRef?.canGoBack() == true)) {
+    BackHandler(
+        enabled = dragState.wiggleMode || quicklinksOpen || leftSidebarOpen || (webViewRef?.canGoBack() == true)
+    ) {
         when {
+            dragState.wiggleMode -> dragState.wiggleMode = false
+            leftSidebarOpen -> leftSidebarOpen = false
             quicklinksOpen -> quicklinksOpen = false
             webViewRef?.canGoBack() == true -> webViewRef?.goBack()
         }
@@ -150,6 +202,41 @@ fun PiBrowserScreen(
         }
     }
 
+    fun runBookmarklet(bm: Bookmarklet) {
+        lastExecutedBookmarkletId = bm.id
+        val wrapped = BookmarkletParser.wrapForWebViewExecution(bm.code)
+        evaluateScriptWithFeedback(wrapped, null)
+        scope.launch {
+            delay(900)
+            if (lastExecutedBookmarkletId == bm.id) {
+                lastExecutedBookmarkletId = null
+            }
+        }
+    }
+
+    fun handleAutoOpenSidebarDuringDrag(windowPos: Offset) {
+        val bottomTop = dragState.bottomBarBounds?.top ?: Float.MAX_VALUE
+        if (!leftSidebarOpen && windowPos.x < screenWidthPx * 0.34f && windowPos.y < bottomTop - 32f) {
+            leftSidebarOpen = true
+        }
+    }
+
+    fun handleDropBookmarklet() {
+        val dragged = dragState.draggingItem
+        if (dragged != null) {
+            val target = dragState.computeDropTarget(
+                bottomItems = bottomBookmarklets,
+                sidebarItems = sidebarBookmarklets,
+                sidebarOpen = leftSidebarOpen,
+                screenWidthPx = screenWidthPx
+            )
+            if (target != null) {
+                onMoveBookmarklet(dragged.id, target.first, target.second)
+            }
+        }
+        dragState.endDrag()
+    }
+
     fun openExternalInOsBrowser(uri: Uri) {
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -163,7 +250,33 @@ fun PiBrowserScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val loginBridge = remember {
+        PiLoginCaptureBridge { username, password ->
+            if (!PiUrlPolicy.isPonyIslandUrl(latestCurrentUrl)) return@PiLoginCaptureBridge
+            val alreadyMatches = latestAccounts.any {
+                it.username.equals(username, ignoreCase = true) && it.password == password
+            }
+            if (!alreadyMatches) {
+                pendingCapturedLogin = PendingCapturedLogin(username = username, password = password)
+            }
+        }
+    }
+
+    val preloadBridge = remember(assetCache) {
+        PiPreloadBridge(
+            isPrefetchEnabled = { latestPrefetchEnabled },
+            currentUrlProvider = { latestCurrentUrl },
+            assetCache = assetCache
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootOriginInWindow = coords.positionInWindow()
+            }
+    ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -280,28 +393,19 @@ fun PiBrowserScreen(
             },
             bottomBar = {
                 BookmarkletDock(
-                    rows = appState.rows,
-                    activeRowId = activeRowId,
-                    bookmarkletsInRow = rowBookmarklets,
+                    bookmarklets = bottomBookmarklets,
                     lastExecutedId = lastExecutedBookmarkletId,
                     isDarkTheme = isDarkTheme,
-                    onSelectRow = onSelectRow,
-                    onRunBookmarklet = { bm ->
-                        lastExecutedBookmarkletId = bm.id
-                        val wrapped = BookmarkletParser.wrapForWebViewExecution(bm.code)
-                        evaluateScriptWithFeedback(wrapped, null)
-                        scope.launch {
-                            delay(900)
-                            if (lastExecutedBookmarkletId == bm.id) {
-                                lastExecutedBookmarkletId = null
-                            }
-                        }
-                    },
+                    dragState = dragState,
+                    onRunBookmarklet = { runBookmarklet(it) },
                     onEditBookmarklet = onEditBookmarklet,
-                    onOpenImport = onOpenImport
+                    onOpenImport = onOpenImport,
+                    onDragAutoOpenSidebar = ::handleAutoOpenSidebarDuringDrag,
+                    onDropBookmarklet = ::handleDropBookmarklet
                 )
             }
         ) { innerPadding ->
+            // Everything inside here stays strictly ABOVE the bottom Quick-Access bar
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -323,7 +427,6 @@ fun PiBrowserScreen(
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
-                                databaseEnabled = true
                                 cacheMode = WebSettings.LOAD_DEFAULT
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
@@ -331,6 +434,9 @@ fun PiBrowserScreen(
                                 displayZoomControls = false
                                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             }
+
+                            addJavascriptInterface(loginBridge, PiLoginCaptureBridge.JS_NAME)
+                            addJavascriptInterface(preloadBridge, PiPreloadBridge.JS_NAME)
 
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -376,10 +482,19 @@ fun PiBrowserScreen(
                                     if (!url.isNullOrBlank() && PiUrlPolicy.isPonyIslandUrl(url)) {
                                         onCurrentUrlChange(url)
                                     }
+                                    if (view == null || !PiUrlPolicy.isPonyIslandUrl(url)) return
+
+                                    // 1. Optional Dark Mode page background adaptation
                                     if (shouldAdaptDark) {
-                                        view?.evaluateJavascript(PiDarkModeCss.buildToggleScript(true), null)
+                                        view.evaluateJavascript(PiDarkModeCss.buildToggleScript(true), null)
                                     }
-                                    if (appState.settings.prefetchEnabled && view != null) {
+
+                                    // 2. Passive web login capture listener (offers to save login entered on PI)
+                                    view.evaluateJavascript(PiLoginCaptureBridge.INSTALL_LOGIN_CAPTURE_JS, null)
+
+                                    // 3. Touch-start preloader + visible/full-size pony image RAM cache warmup
+                                    if (latestPrefetchEnabled) {
+                                        view.evaluateJavascript(PiAssetCache.INSTALL_TOUCH_PRELOADER_JS, null)
                                         view.evaluateJavascript(PiAssetCache.COLLECT_PAGE_IMAGES_JS) { raw ->
                                             val decoded = raw?.let {
                                                 runCatching { json.decodeFromString<String>(it) }.getOrNull()
@@ -388,6 +503,19 @@ fun PiBrowserScreen(
                                                 runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
                                             }.orEmpty()
                                             assetCache.prefetchStaticAssets(urls, url)
+                                        }
+                                    }
+
+                                    // 4. Passive unread DM badge check when user opted in
+                                    if (latestDmEnabled) {
+                                        view.evaluateJavascript(DmNotificationManager.DETECT_UNREAD_DOM_JS) { raw ->
+                                            val decoded = raw?.let {
+                                                runCatching { json.decodeFromString<String>(it) }.getOrDefault(it)
+                                            }
+                                            val count = decoded?.trim('"')?.toIntOrNull()
+                                            if (count != null && count >= 0) {
+                                                onUnreadCountObserved(count)
+                                            }
                                         }
                                     }
                                 }
@@ -451,17 +579,91 @@ fun PiBrowserScreen(
                     }
                 }
 
-                // Right-edge Quicklinks swipe handle (avoids system Back gesture zone)
+                // Subtle small triangle handle on left edge (never overlaps bottom bar)
+                if (!leftSidebarOpen) {
+                    LeftBookmarkletTriangleHandle(
+                        onOpen = { leftSidebarOpen = true },
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                    )
+                }
+
+                // 1/3-width left slide-in 2-column scrollable Bookmarklet Sidebar (strictly above bottom bar)
+                LeftBookmarkletSidebarOverlay(
+                    visible = leftSidebarOpen,
+                    bookmarklets = sidebarBookmarklets,
+                    lastExecutedId = lastExecutedBookmarkletId,
+                    isDarkTheme = isDarkTheme,
+                    dragState = dragState,
+                    onDismiss = { leftSidebarOpen = false },
+                    onRunBookmarklet = { runBookmarklet(it) },
+                    onEditBookmarklet = onEditBookmarklet,
+                    onOpenImport = onOpenImport,
+                    onDragAutoOpenSidebar = ::handleAutoOpenSidebarDuringDrag,
+                    onDropBookmarklet = ::handleDropBookmarklet
+                )
+
+                // Right-edge Quicklinks swipe handle
                 QuicklinksEdgeSwipeHandle(
                     onOpen = { quicklinksOpen = true },
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(bottom = 84.dp)
+                        .padding(bottom = 72.dp)
                 )
+
+                // Non-blocking Chrome-style Save-Login banner when user logs in via PI web UI
+                AnimatedVisibility(
+                    visible = pendingCapturedLogin != null,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp)
+                ) {
+                    pendingCapturedLogin?.let { captured ->
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Key,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Login speichern?",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "„${captured.username}“ sicher in PI-BOOM ablegen",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(onClick = { pendingCapturedLogin = null }) {
+                                    Text("Nein")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        onSaveCapturedWebLogin(captured.username, captured.password)
+                                        pendingCapturedLogin = null
+                                    }
+                                ) {
+                                    Text("Speichern")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Swipe-accessible Quicklinks Drawer
+        // Swipe-accessible Quicklinks Drawer (Right)
         QuicklinksDrawerOverlay(
             visible = quicklinksOpen,
             quicklinks = appState.quicklinks,
@@ -494,6 +696,31 @@ fun PiBrowserScreen(
                 },
                 onOpenCredentialsSettings = onOpenCredentialsSettings
             )
+        }
+
+        // Floating Drag Ghost following user's finger across Bottom Bar <-> Left Sidebar
+        dragState.draggingItem?.let { dragged ->
+            val ghostWidthPx = with(density) { 74.dp.toPx() }
+            val ghostHeightPx = with(density) { 60.dp.toPx() }
+            val localPos = dragState.dragWindowPos - rootOriginInWindow
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (localPos.x - ghostWidthPx / 2f).roundToInt(),
+                            y = (localPos.y - ghostHeightPx / 2f).roundToInt()
+                        )
+                    }
+                    .width(74.dp)
+                    .shadow(10.dp, RoundedCornerShape(12.dp))
+            ) {
+                BookmarkletSlotCard(
+                    bookmarklet = dragged,
+                    isHighlighted = true,
+                    isDarkTheme = isDarkTheme,
+                    compact = false
+                )
+            }
         }
     }
 }

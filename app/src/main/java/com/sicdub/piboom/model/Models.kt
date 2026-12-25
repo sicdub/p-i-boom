@@ -21,11 +21,10 @@ enum class ThemeColorPreset {
 }
 
 @Serializable
-data class BookmarkletRow(
-    val id: String = UUID.randomUUID().toString(),
-    val name: String,
-    val order: Int = 0
-)
+enum class BookmarkletPlacement {
+    BOTTOM_BAR,
+    SIDEBAR
+}
 
 @Serializable
 data class Bookmarklet(
@@ -36,8 +35,8 @@ data class Bookmarklet(
     val iconKey: String = "bolt",
     val customBadgeText: String = "",
     val colorKey: String = "blue",
-    val rowId: String,
-    val orderInRow: Int = 0
+    val placement: BookmarkletPlacement = BookmarkletPlacement.BOTTOM_BAR,
+    val order: Int = 0
 )
 
 @Serializable
@@ -65,30 +64,35 @@ data class AppSettings(
     val adaptPiDarkBackground: Boolean = false,
     val homeUrl: String = DEFAULT_PI_HOME,
     val prefetchEnabled: Boolean = true,
-    val activeRowId: String = DEFAULT_ROW_ID,
-    val activeAccountId: String? = null
+    val activeAccountId: String? = null,
+    val dmNotificationsEnabled: Boolean = false,
+    val dmCheckIntervalMinutes: Int = 30,
+    val lastNotifiedUnreadCount: Int = 0
 ) {
     companion object {
         const val DEFAULT_PI_HOME = "https://ponyisland.net/"
-        const val DEFAULT_ROW_ID = "row-default-1"
+        const val DEFAULT_PI_MESSAGES = "https://ponyisland.net/#!/?src=contact&sub=messages"
     }
 }
 
 @Serializable
 data class PersistedAppState(
     val settings: AppSettings = AppSettings(),
-    val rows: List<BookmarkletRow> = defaultRows(),
     val bookmarklets: List<Bookmarklet> = emptyList(),
     val quicklinks: List<Quicklink> = defaultQuicklinks()
 ) {
-    companion object {
-        const val MAX_SLOTS_PER_ROW = 5
+    val bottomBarBookmarklets: List<Bookmarklet>
+        get() = bookmarklets
+            .filter { it.placement == BookmarkletPlacement.BOTTOM_BAR }
+            .sortedBy { it.order }
 
-        fun defaultRows(): List<BookmarkletRow> = listOf(
-            BookmarkletRow(id = AppSettings.DEFAULT_ROW_ID, name = "Quests", order = 0),
-            BookmarkletRow(id = "row-default-2", name = "Stable", order = 1),
-            BookmarkletRow(id = "row-default-3", name = "Games", order = 2)
-        )
+    val sidebarBookmarklets: List<Bookmarklet>
+        get() = bookmarklets
+            .filter { it.placement == BookmarkletPlacement.SIDEBAR }
+            .sortedBy { it.order }
+
+    companion object {
+        const val MAX_BOTTOM_BAR_BOOKMARKLETS = 8
 
         fun defaultQuicklinks(): List<Quicklink> = listOf(
             Quicklink(
@@ -99,39 +103,74 @@ data class PersistedAppState(
                 order = 0
             ),
             Quicklink(
+                id = "ql-user",
+                label = "User",
+                url = "https://ponyisland.net/#!/?src=user&sub=presentation",
+                iconKey = "palette",
+                order = 1
+            ),
+            Quicklink(
                 id = "ql-stable",
                 label = "Stable",
-                url = "https://ponyisland.net/#!/?src=stables",
+                url = "https://ponyisland.net/#!/?src=ponies&sub=stables",
                 iconKey = "pets",
-                order = 1
+                order = 2
+            ),
+            Quicklink(
+                id = "ql-newborns",
+                label = "Newborns",
+                url = "https://ponyisland.net/#!/?src=main&sub=newborns",
+                iconKey = "sparkle",
+                order = 3
+            ),
+            Quicklink(
+                id = "ql-messages",
+                label = "Messages",
+                url = "https://ponyisland.net/#!/?src=contact&sub=messages",
+                iconKey = "mail",
+                order = 4
             ),
             Quicklink(
                 id = "ql-quests",
                 label = "Quests",
                 url = "https://ponyisland.net/#!/?src=quests",
                 iconKey = "star",
-                order = 2
+                order = 5
             ),
             Quicklink(
-                id = "ql-forum",
-                label = "Forum",
-                url = "https://ponyisland.net/#!/?src=forum",
+                id = "ql-contests",
+                label = "Contests",
+                url = "https://ponyisland.net/#!/?src=contests&sub=contests",
+                iconKey = "trophy",
+                order = 6
+            ),
+            Quicklink(
+                id = "ql-forums",
+                label = "Forums",
+                url = "https://ponyisland.net/#!/?src=community&sub=forums",
                 iconKey = "forum",
-                order = 3
-            ),
-            Quicklink(
-                id = "ql-mail",
-                label = "Mail",
-                url = "https://ponyisland.net/#!/?src=messages",
-                iconKey = "mail",
-                order = 4
+                order = 7
             ),
             Quicklink(
                 id = "ql-market",
                 label = "Market",
-                url = "https://ponyisland.net/#!/?src=market",
+                url = "https://ponyisland.net/#!/?src=store&sub=items",
                 iconKey = "store",
-                order = 5
+                order = 8
+            ),
+            Quicklink(
+                id = "ql-pony-market",
+                label = "Pony Market",
+                url = "https://ponyisland.net/#!/?src=store&sub=pony_market",
+                iconKey = "pets",
+                order = 9
+            ),
+            Quicklink(
+                id = "ql-auctions",
+                label = "Auctions",
+                url = "https://ponyisland.net/#!/?src=auctions&sub=auctions",
+                iconKey = "savings",
+                order = 10
             )
         )
     }

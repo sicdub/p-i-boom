@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,9 +50,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.sicdub.piboom.data.BookmarkletParser
 import com.sicdub.piboom.model.Bookmarklet
-import com.sicdub.piboom.model.BookmarkletRow
+import com.sicdub.piboom.model.BookmarkletPlacement
 import com.sicdub.piboom.model.PersistedAppState
-import com.sicdub.piboom.ui.browser.BookmarkletSlotButton
+import com.sicdub.piboom.ui.browser.BookmarkletSlotCard
 import com.sicdub.piboom.ui.icons.BookmarkletIconCatalog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,9 +61,8 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BookmarkletImporterSheet(
-    rows: List<BookmarkletRow>,
-    rowCounts: Map<String, Int>,
-    initialRowId: String,
+    bottomBarCount: Int,
+    initialPlacement: BookmarkletPlacement,
     editingBookmarklet: Bookmarklet?,
     isDarkTheme: Boolean,
     onDismiss: () -> Unit,
@@ -75,7 +73,7 @@ fun BookmarkletImporterSheet(
         iconKey: String,
         customBadgeText: String,
         colorKey: String,
-        rowId: String
+        placement: BookmarkletPlacement
     ) -> Unit,
     onDelete: ((String) -> Unit)? = null
 ) {
@@ -89,8 +87,19 @@ fun BookmarkletImporterSheet(
         mutableStateOf(editingBookmarklet?.customBadgeText.orEmpty())
     }
     var colorKey by remember(editingBookmarklet) { mutableStateOf(editingBookmarklet?.colorKey ?: "blue") }
-    var selectedRowId by remember(editingBookmarklet, initialRowId) {
-        mutableStateOf(editingBookmarklet?.rowId ?: initialRowId)
+    var selectedPlacement by remember(editingBookmarklet, initialPlacement) {
+        val defaultPlace = editingBookmarklet?.placement ?: initialPlacement
+        mutableStateOf(
+            if (
+                defaultPlace == BookmarkletPlacement.BOTTOM_BAR &&
+                editingBookmarklet?.placement != BookmarkletPlacement.BOTTOM_BAR &&
+                bottomBarCount >= PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS
+            ) {
+                BookmarkletPlacement.SIDEBAR
+            } else {
+                defaultPlace
+            }
+        )
     }
 
     val parsed = remember(rawCode) { BookmarkletParser.parse(rawCode) }
@@ -105,7 +114,7 @@ fun BookmarkletImporterSheet(
         iconKey = iconKey,
         customBadgeText = customBadgeText.trim().take(2),
         colorKey = colorKey,
-        rowId = selectedRowId
+        placement = selectedPlacement
     )
 
     ModalBottomSheet(
@@ -120,7 +129,6 @@ fun BookmarkletImporterSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header + Live Slot Preview
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -144,17 +152,14 @@ fun BookmarkletImporterSheet(
                 }
 
                 Box(modifier = Modifier.width(78.dp)) {
-                    BookmarkletSlotButton(
+                    BookmarkletSlotCard(
                         bookmarklet = previewItem,
                         isHighlighted = false,
-                        isDarkTheme = isDarkTheme,
-                        onClick = {},
-                        onLongClick = {}
+                        isDarkTheme = isDarkTheme
                     )
                 }
             }
 
-            // Name input
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -163,7 +168,6 @@ fun BookmarkletImporterSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Code input + Paste from clipboard
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -212,7 +216,7 @@ fun BookmarkletImporterSheet(
                         }
                         parsed.wasUrlDecoded -> {
                             Text(
-                                text = "URL-codierter Code erkannt — wird beim Speichern automatisch bereinigt.",
+                                text = "URL-codierter Code erkannt — wird automatisch bereinigt.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -228,46 +232,39 @@ fun BookmarkletImporterSheet(
                 }
             }
 
-            // Row selector
+            // Placement selector (Bottom Quick-Access vs. Left Sidebar)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Reihe im Bottom-Dock",
+                    text = "Position",
                     style = MaterialTheme.typography.labelLarge
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rows.forEach { row ->
-                        val count = rowCounts[row.id] ?: 0
-                        FilterChip(
-                            selected = selectedRowId == row.id,
-                            onClick = { selectedRowId = row.id },
-                            label = {
-                                Text("${row.name} ($count/${PersistedAppState.MAX_SLOTS_PER_ROW})")
-                            }
-                        )
-                    }
-                }
-                val targetCount = rowCounts[selectedRowId] ?: 0
-                val alreadyInRow = editingBookmarklet?.rowId == selectedRowId
-                if (!alreadyInRow && targetCount >= PersistedAppState.MAX_SLOTS_PER_ROW) {
-                    Text(
-                        text = "Diese Reihe hat bereits 5 sichtbare Slots — das Bookmarklet wird gespeichert, aber erst sichtbar, wenn Platz frei ist oder du es verschiebst.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val bottomFull = bottomBarCount >= PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS &&
+                        editingBookmarklet?.placement != BookmarkletPlacement.BOTTOM_BAR
+                    FilterChip(
+                        selected = selectedPlacement == BookmarkletPlacement.BOTTOM_BAR,
+                        enabled = !bottomFull,
+                        onClick = { selectedPlacement = BookmarkletPlacement.BOTTOM_BAR },
+                        label = {
+                            Text("Unten ($bottomBarCount/${PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS})")
+                        }
+                    )
+                    FilterChip(
+                        selected = selectedPlacement == BookmarkletPlacement.SIDEBAR,
+                        onClick = { selectedPlacement = BookmarkletPlacement.SIDEBAR },
+                        label = { Text("Seitenleiste (links)") }
                     )
                 }
+                Text(
+                    text = "Tipp: Halte ein Bookmarklet 1 Sekunde gedrückt, um es später frei zwischen unten & Seitenleiste zu ziehen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             // Color picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Farbe",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text(text = "Farbe", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,10 +303,7 @@ fun BookmarkletImporterSheet(
 
             // Curated Icon Picker + optional Emoji / short badge
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Symbol auswählen",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text(text = "Symbol auswählen", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -377,7 +371,6 @@ fun BookmarkletImporterSheet(
 
             HorizontalDivider()
 
-            // Footer actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -403,9 +396,7 @@ fun BookmarkletImporterSheet(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
-                    Text("Abbrechen")
-                }
+                TextButton(onClick = onDismiss) { Text("Abbrechen") }
                 Button(
                     enabled = canSave,
                     onClick = {
@@ -416,7 +407,7 @@ fun BookmarkletImporterSheet(
                             iconKey,
                             customBadgeText,
                             colorKey,
-                            selectedRowId
+                            selectedPlacement
                         )
                         onDismiss()
                     }

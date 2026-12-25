@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -39,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -83,6 +85,9 @@ fun SettingsScreen(
     onOpenBookmarkletImport: () -> Unit,
     onOpenQuicklinksManager: () -> Unit,
     onOpenCredentialsManager: () -> Unit,
+    onToggleDmNotifications: (Boolean) -> Unit,
+    onSetDmIntervalMinutes: (Int) -> Unit,
+    onSendTestNotification: () -> Unit,
     onSetPrefetchEnabled: (Boolean) -> Unit,
     onClearCache: () -> Unit
 ) {
@@ -203,7 +208,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "PonyIsland ist nativ hell. Aktiviert eine dezente Abdunklung der Seite bei aktivem Dark Mode (Pony-Bilder bleiben farbgetreu).",
+                                    text = "PonyIsland ist nativ hell. Aktiviert eine dezente Abdunklung bei aktivem Dark Mode (Pony-Bilder bleiben farbgetreu).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -227,7 +232,9 @@ fun SettingsScreen(
                         ListItem(
                             headlineContent = { Text("Bookmarklet-Einstellungen") },
                             supportingContent = {
-                                Text("${appState.bookmarklets.size} Bookmarklets in ${appState.rows.size} Reihen verwalten")
+                                Text(
+                                    "${appState.bottomBarBookmarklets.size}/8 unten · ${appState.sidebarBookmarklets.size} in linker Seitenleiste"
+                                )
                             },
                             leadingContent = { Icon(Icons.Outlined.Bookmarks, contentDescription = null) },
                             trailingContent = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
@@ -245,7 +252,76 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Set Home
+            // 3. Notifications (Opt-in DMs)
+            item {
+                SectionHeading("Benachrichtigungen (Opt-in)")
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "DM-Benachrichtigungen für PI Messages",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Prüft schonend im Hintergrund sowie beim Spielen auf neue DMs für deinen aktiven Account/Sub. Tippen öffnet direkt Messages.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = settings.dmNotificationsEnabled,
+                                onCheckedChange = onToggleDmNotifications
+                            )
+                        }
+
+                        if (settings.dmNotificationsEnabled) {
+                            HorizontalDivider()
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Prüf-Intervall im Hintergrund",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    val intervals = listOf(15 to "15 Min.", 30 to "30 Min.", 60 to "60 Min.")
+                                    intervals.forEachIndexed { idx, (mins, label) ->
+                                        SegmentedButton(
+                                            selected = settings.dmCheckIntervalMinutes == mins,
+                                            onClick = { onSetDmIntervalMinutes(mins) },
+                                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = intervals.size)
+                                        ) {
+                                            Text(label)
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onSendTestNotification,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Test-Benachrichtigung senden")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Set Home
             item {
                 SectionHeading("Startseite (Set Home)")
                 OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -305,7 +381,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Credentials
+            // 5. Credentials
             item {
                 SectionHeading("Accounts & Zugangsdaten")
                 OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -314,7 +390,7 @@ fun SettingsScreen(
                         supportingContent = {
                             Text(
                                 if (savedAccountCount == 0) {
-                                    "Accounts sicher hinzufügen (Android Keystore & Credential Manager)"
+                                    "Werden beim Web-Login automatisch angeboten oder hier manuell verwaltet"
                                 } else {
                                     "$savedAccountCount Account(s) sicher gespeichert — hinzufügen oder löschen"
                                 }
@@ -327,14 +403,14 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Quicklinks & Caching
+            // 6. Quicklinks & Performance
             item {
                 SectionHeading("Quicklinks & Lade-Performance")
                 OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                     Column {
                         ListItem(
                             headlineContent = { Text("Swipe-Quicklinks bearbeiten") },
-                            supportingContent = { Text("${appState.quicklinks.size} Schnellzugriffe für die Seitenleiste") },
+                            supportingContent = { Text("${appState.quicklinks.size} Schnellzugriffe für die rechte Seitenleiste") },
                             leadingContent = { Icon(Icons.Outlined.Link, contentDescription = null) },
                             trailingContent = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
                             modifier = Modifier.clickable(onClick = onOpenQuicklinksManager)
@@ -347,9 +423,9 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Pony-Bilder & Assets vorladen", style = MaterialTheme.typography.titleSmall)
+                                Text("RAM-Preloading & Touch-Warmup", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "Reduziert Wartezeiten auf internationalen Verbindungen (nur lesendes Bild-Caching).",
+                                    text = "Lädt Pony-Bilder schon beim Antippen in den schnellen Arbeitsspeicher (nur lesendes Caching).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -363,9 +439,11 @@ fun SettingsScreen(
                         HorizontalDivider()
                         val mb = String.format(Locale.GERMANY, "%.1f MB", cacheMetrics.diskSizeBytes / (1024.0 * 1024.0))
                         ListItem(
-                            headlineContent = { Text("Asset-Cache ($mb)") },
+                            headlineContent = { Text("RAM- & Disk-Cache ($mb)") },
                             supportingContent = {
-                                Text("Trefferquote: ${cacheMetrics.hitRatePercent}% · Vorgeladen: ${cacheMetrics.prefetched}")
+                                Text(
+                                    "RAM: ${cacheMetrics.ramHits} · Disk: ${cacheMetrics.diskHits} · Treffer: ${cacheMetrics.hitRatePercent}% · Vorgeladen: ${cacheMetrics.prefetched}"
+                                )
                             },
                             leadingContent = { Icon(Icons.Outlined.CleaningServices, contentDescription = null) },
                             trailingContent = {
@@ -378,7 +456,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Info & License
+            // 7. Info & License
             item {
                 Column(
                     modifier = Modifier

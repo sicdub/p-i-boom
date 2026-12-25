@@ -1,6 +1,7 @@
 package com.sicdub.piboom
 
 import com.sicdub.piboom.data.BookmarkletParser
+import com.sicdub.piboom.notifications.DmNotificationManager
 import com.sicdub.piboom.web.PiAssetCache
 import com.sicdub.piboom.web.PiUrlPolicy
 import org.junit.Assert.assertEquals
@@ -30,7 +31,7 @@ class PiBoomCoreTest {
     @Test
     fun urlPolicyAllowsOnlyPonyIslandHosts() {
         assertTrue(PiUrlPolicy.isPonyIslandUrl("https://ponyisland.net/"))
-        assertTrue(PiUrlPolicy.isPonyIslandUrl("https://ponyisland.net/#!/?src=quests"))
+        assertTrue(PiUrlPolicy.isPonyIslandUrl("https://ponyisland.net/#!/?src=ponies&sub=stables"))
         assertTrue(PiUrlPolicy.isPonyIslandUrl("https://img.ponyisland.net/img/pony/123"))
 
         assertFalse(PiUrlPolicy.isPonyIslandUrl("https://google.com"))
@@ -46,8 +47,8 @@ class PiBoomCoreTest {
             PiUrlPolicy.normalizePonyIslandUrl("forum")
         )
         assertEquals(
-            "https://ponyisland.net/#!/?src=stables",
-            PiUrlPolicy.normalizePonyIslandUrl("#!/?src=stables")
+            "https://ponyisland.net/#!/?src=ponies&sub=stables",
+            PiUrlPolicy.normalizePonyIslandUrl("#!/?src=ponies&sub=stables")
         )
         assertNull(PiUrlPolicy.normalizePonyIslandUrl("https://discord.gg/example"))
     }
@@ -59,5 +60,17 @@ class PiBoomCoreTest {
         assertTrue(PiAssetCache.isStaticAssetUrl("https://ponyisland.net/assets/app.css"))
         assertFalse(PiAssetCache.isStaticAssetUrl("https://ponyisland.net/#!/?src=quests"))
         assertFalse(PiAssetCache.isStaticAssetUrl("https://ponyisland.net/api/quest"))
+    }
+
+    @Test
+    fun dmNotificationParserDetectsUnreadCounts() {
+        val htmlWithUnread = """<a href="#!/?src=contact&sub=messages">Messages (3)</a>"""
+        assertEquals(3, DmNotificationManager.parseUnreadCountFromHtml(htmlWithUnread))
+
+        val htmlZero = """<a href="#!/?src=contact&sub=messages">Messages</a><a href="?logout">Logout</a>"""
+        assertEquals(0, DmNotificationManager.parseUnreadCountFromHtml(htmlZero))
+
+        val loggedOutHtml = """<html><body><form><input type="password"></form></body></html>"""
+        assertNull(DmNotificationManager.parseUnreadCountFromHtml(loggedOutHtml))
     }
 }

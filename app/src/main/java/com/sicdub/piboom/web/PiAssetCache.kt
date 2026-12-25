@@ -1,6 +1,7 @@
 package com.sicdub.piboom.web
 
 import android.content.Context
+import android.util.LruCache
 import android.webkit.CookieManager
 import android.webkit.WebResourceResponse
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Cache
 import okhttp3.CacheControl
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
@@ -24,11 +26,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 data class CacheMetrics(
-    val hits: Int = 0,
+    val ramHits: Int = 0,
+    val diskHits: Int = 0,
     val misses: Int = 0,
     val prefetched: Int = 0,
     val diskSizeBytes: Long = 0L
 ) {
+    val hits: Int get() = ramHits + diskHits
     val hitRatePercent: Int
         get() {
             val total = hits + misses
@@ -36,19 +40,39 @@ data class CacheMetrics(
         }
 }
 
+private data class CachedAsset(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val charset: String?,
+    val statusCode: Int,
+    val reasonPhrase: String
+)
+
 /**
- * High-performance disk-backed asset cache and polite read-only preloader for ponyisland.net.
- * Caches ONLY static images, stylesheets, fonts, and immutable scripts on GET requests so
- * international players experience low latency while never caching authenticated POSTs or mutating gameplay.
+ * Two-tier high-performance asset cache (L1 RAM LruCache + L2 150MB OkHttp disk cache)
+ * plus polite read-only image & touch-start preloader for ponyisland.net.
+ *
+ * - L1 RAM hits return in ~1-3 ms with zero disk I/O.
+ * - Strictly read-only static asset GETs — never caches or automates POST/gameplay mutations.
  */
 class PiAssetCache(context: Context) {
     private val cacheDir = File(context.applicationContext.cacheDir, "pi_http_cache")
-    private val diskCache = Cache(cacheDir, MAX_CACHE_BYTES)
+    private val diskCache = Cache(cacheDir, MAX_DISK_CACHE_BYTES)
+
+    private val ramBudgetBytes: Int = run {
+        val fifthHeap = (Runtime.getRuntime().maxMemory() / 5L).toInt()
+        fifthHeap.coerceIn(16 * 1024 * 1024, 48 * 1024 * 1024)
+    }
+
+    private val ramCache = object : LruCache<String, CachedAsset>(ramBudgetBytes) {
+        override fun sizeOf(key: String, value: CachedAsset): Int = value.bytes.size
+    }
 
     private val client = OkHttpClient.Builder()
         .cache(diskCache)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
@@ -65,14 +89,30 @@ class PiAssetCache(context: Context) {
         .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prefetchSemaphore = Semaphore(3)
+    private val prefetchSemaphore = Semaphore(4)
     private val seenPrefetchUrls = Collections.synchronizedSet(HashSet<String>())
-    private val hitCounter = AtomicInteger(0)
+    private val ramHitCounter = AtomicInteger(0)
+    private val diskHitCounter = AtomicInteger(0)
     private val missCounter = AtomicInteger(0)
     private val prefetchCounter = AtomicInteger(0)
 
     private val _metrics = MutableStateFlow(CacheMetrics(diskSizeBytes = currentSizeBytes()))
     val metrics: StateFlow<CacheMetrics> = _metrics.asStateFlow()
+
+    /**
+     * Pre-opens TCP + TLS/HTTP2 connection to ponyisland.net on app start.
+     */
+    fun warmUpConnection() {
+        scope.launch {
+            runCatching {
+                val req = Request.Builder()
+                    .url("https://ponyisland.net/")
+                    .head()
+                    .build()
+                client.newCall(req).execute().close()
+            }
+        }
+    }
 
     fun shouldInterceptAsset(url: String, method: String): Boolean {
         if (!method.equals("GET", ignoreCase = true)) return false
@@ -81,6 +121,21 @@ class PiAssetCache(context: Context) {
     }
 
     fun interceptAsset(url: String, requestHeaders: Map<String, String>): WebResourceResponse? {
+        // L1 RAM lookup (~1-2 ms)
+        ramCache.get(url)?.let { cached ->
+            ramHitCounter.incrementAndGet()
+            publishMetrics()
+            return WebResourceResponse(
+                cached.mimeType,
+                cached.charset,
+                cached.statusCode,
+                cached.reasonPhrase,
+                mapOf("X-PI-Boom-Cache" to "RAM-HIT"),
+                ByteArrayInputStream(cached.bytes)
+            )
+        }
+
+        // L2 Disk + Network via OkHttp
         return runCatching {
             val builder = Request.Builder()
                 .url(url)
@@ -101,8 +156,8 @@ class PiAssetCache(context: Context) {
             }
 
             client.newCall(builder.build()).execute().use { response ->
-                val fromCache = response.cacheResponse != null && response.networkResponse == null
-                if (fromCache) hitCounter.incrementAndGet() else missCounter.incrementAndGet()
+                val fromDisk = response.cacheResponse != null && response.networkResponse == null
+                if (fromDisk) diskHitCounter.incrementAndGet() else missCounter.incrementAndGet()
                 publishMetrics()
 
                 if (!response.isSuccessful) return null
@@ -110,9 +165,23 @@ class PiAssetCache(context: Context) {
                 val contentTypeHeader = response.header("Content-Type") ?: guessMimeType(url)
                 val mimeType = contentTypeHeader.substringBefore(';').trim()
                 val charset = contentTypeHeader.substringAfter("charset=", "").ifBlank { null }
+                val reason = response.message.ifBlank { "OK" }
+
+                if (bodyBytes.size <= MAX_SINGLE_RAM_ASSET_BYTES) {
+                    ramCache.put(
+                        url,
+                        CachedAsset(
+                            bytes = bodyBytes,
+                            mimeType = mimeType,
+                            charset = charset,
+                            statusCode = response.code,
+                            reasonPhrase = reason
+                        )
+                    )
+                }
 
                 val headers = buildMap {
-                    put("X-PI-Boom-Cache", if (fromCache) "HIT" else "MISS")
+                    put("X-PI-Boom-Cache", if (fromDisk) "DISK-HIT" else "MISS")
                     response.header("Cache-Control")?.let { put("Cache-Control", it) }
                 }
 
@@ -120,7 +189,7 @@ class PiAssetCache(context: Context) {
                     mimeType,
                     charset,
                     response.code,
-                    response.message.ifBlank { "OK" },
+                    reason,
                     headers,
                     ByteArrayInputStream(bodyBytes)
                 )
@@ -129,15 +198,29 @@ class PiAssetCache(context: Context) {
     }
 
     /**
-     * Politely warms the disk cache for visible/upcoming pony images already referenced on the page.
-     * Strictly read-only static image GETs — never clicks or automates game actions.
+     * High-priority warmup triggered on pointerdown/touchstart (the 100-150ms before click completes)
+     * so pony images & linked assets are already hot in L1 RAM when the page renders.
+     */
+    fun prefetchImageImmediately(url: String, referer: String?) {
+        val clean = url.trim()
+        if (!PiUrlPolicy.isPonyIslandUrl(clean)) return
+        if (!isStaticAssetUrl(clean)) return
+        if (ramCache.get(clean) != null) return
+
+        scope.launch {
+            fetchIntoRamAndDisk(clean, referer)
+        }
+    }
+
+    /**
+     * Politely warms L1 RAM + L2 Disk for images already referenced on the current PonyIsland page.
      */
     fun prefetchStaticAssets(urls: List<String>, referer: String?) {
         val candidates = urls
             .asSequence()
             .map { it.trim() }
             .filter { PiUrlPolicy.isPonyIslandUrl(it) && isLongLivedImageAsset(it) }
-            .filter { seenPrefetchUrls.add(it) }
+            .filter { ramCache.get(it) == null && seenPrefetchUrls.add(it) }
             .take(MAX_PREFETCH_BATCH)
             .toList()
 
@@ -146,35 +229,55 @@ class PiAssetCache(context: Context) {
         for (assetUrl in candidates) {
             scope.launch {
                 prefetchSemaphore.withPermit {
-                    runCatching {
-                        val req = Request.Builder()
-                            .url(assetUrl)
-                            .get()
-                            .apply {
-                                if (!referer.isNullOrBlank()) header("Referer", referer)
-                                runCatching { CookieManager.getInstance().getCookie(assetUrl) }
-                                    .getOrNull()
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?.let { header("Cookie", it) }
-                            }
-                            .build()
-                        client.newCall(req).execute().use { resp ->
-                            resp.body?.bytes()
-                            if (resp.isSuccessful) {
-                                prefetchCounter.incrementAndGet()
-                                publishMetrics()
-                            }
-                        }
-                    }
+                    fetchIntoRamAndDisk(assetUrl, referer)
                 }
             }
         }
     }
 
+    private fun fetchIntoRamAndDisk(assetUrl: String, referer: String?) {
+        runCatching {
+            val req = Request.Builder()
+                .url(assetUrl)
+                .get()
+                .apply {
+                    if (!referer.isNullOrBlank()) header("Referer", referer)
+                    runCatching { CookieManager.getInstance().getCookie(assetUrl) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { header("Cookie", it) }
+                }
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return
+                val bytes = resp.body?.bytes() ?: return
+                val contentTypeHeader = resp.header("Content-Type") ?: guessMimeType(assetUrl)
+                val mimeType = contentTypeHeader.substringBefore(';').trim()
+                val charset = contentTypeHeader.substringAfter("charset=", "").ifBlank { null }
+                if (bytes.size <= MAX_SINGLE_RAM_ASSET_BYTES) {
+                    ramCache.put(
+                        assetUrl,
+                        CachedAsset(
+                            bytes = bytes,
+                            mimeType = mimeType,
+                            charset = charset,
+                            statusCode = resp.code,
+                            reasonPhrase = resp.message.ifBlank { "OK" }
+                        )
+                    )
+                }
+                prefetchCounter.incrementAndGet()
+                publishMetrics()
+            }
+        }
+    }
+
     fun clearCache() {
+        ramCache.evictAll()
         runCatching { diskCache.evictAll() }
         seenPrefetchUrls.clear()
-        hitCounter.set(0)
+        ramHitCounter.set(0)
+        diskHitCounter.set(0)
         missCounter.set(0)
         prefetchCounter.set(0)
         publishMetrics()
@@ -184,7 +287,8 @@ class PiAssetCache(context: Context) {
 
     private fun publishMetrics() {
         _metrics.value = CacheMetrics(
-            hits = hitCounter.get(),
+            ramHits = ramHitCounter.get(),
+            diskHits = diskHitCounter.get(),
             misses = missCounter.get(),
             prefetched = prefetchCounter.get(),
             diskSizeBytes = currentSizeBytes()
@@ -192,8 +296,9 @@ class PiAssetCache(context: Context) {
     }
 
     companion object {
-        private const val MAX_CACHE_BYTES = 120L * 1024L * 1024L // 120 MB
-        private const val MAX_PREFETCH_BATCH = 24
+        private const val MAX_DISK_CACHE_BYTES = 150L * 1024L * 1024L // 150 MB
+        private const val MAX_SINGLE_RAM_ASSET_BYTES = 4 * 1024 * 1024 // 4 MB max per RAM item
+        private const val MAX_PREFETCH_BATCH = 36
 
         private val STATIC_EXTENSIONS = setOf(
             "png", "jpg", "jpeg", "gif", "webp", "svg", "ico",
@@ -236,23 +341,80 @@ class PiAssetCache(context: Context) {
         }
 
         /**
-         * Read-only DOM scan returning image URLs on the current PonyIsland page for polite preloading.
+         * Read-only DOM scan returning image URLs (and linked full-size pony image URLs) on the current page.
          */
         const val COLLECT_PAGE_IMAGES_JS: String = """
             (function() {
               try {
+                var seen = {};
                 var urls = [];
-                var imgs = document.querySelectorAll('img[src]');
-                for (var i = 0; i < imgs.length && urls.length < 30; i++) {
-                  var src = imgs[i].currentSrc || imgs[i].src;
-                  if (src && src.indexOf('ponyisland.net') !== -1) {
-                    urls.push(src);
+                function add(u) {
+                  if (!u || seen[u] || u.indexOf('ponyisland.net') === -1 || urls.length >= 36) return;
+                  seen[u] = true;
+                  urls.push(u);
+                }
+                var imgs = document.querySelectorAll('img[src], img[data-src]');
+                for (var i = 0; i < imgs.length; i++) {
+                  var src = imgs[i].currentSrc || imgs[i].getAttribute('src') || imgs[i].getAttribute('data-src');
+                  if (src) {
+                    try { add(new URL(src, location.href).href); } catch (e) {}
+                    if (src.indexOf('/img/pony/') !== -1 && src.indexOf('size=') !== -1) {
+                      try {
+                        var full = new URL(src, location.href);
+                        full.searchParams.set('size', '400');
+                        add(full.href);
+                      } catch (e) {}
+                    }
                   }
                 }
                 return JSON.stringify(urls);
               } catch (e) {
                 return "[]";
               }
+            })();
+        """
+
+        /**
+         * Passive pointerdown/touchstart listener: during the ~100-150ms finger tap before click,
+         * immediately warms touched pony image assets into RAM cache via PiBoomPreload bridge.
+         */
+        const val INSTALL_TOUCH_PRELOADER_JS: String = """
+            (function() {
+              if (window.__piBoomPreloadInstalled) return;
+              window.__piBoomPreloadInstalled = true;
+              function warmFromTarget(target) {
+                if (!target || !window.PiBoomPreload) return;
+                var img = target.closest ? target.closest('img') : null;
+                if (img) {
+                  var src = img.currentSrc || img.src;
+                  if (src) {
+                    try {
+                      var u = new URL(src, location.href);
+                      window.PiBoomPreload.onTouchAsset(u.href);
+                      if (u.pathname.indexOf('/img/pony/') !== -1) {
+                        u.searchParams.set('size', '400');
+                        window.PiBoomPreload.onTouchAsset(u.href);
+                      }
+                    } catch (e) {}
+                  }
+                }
+                var link = target.closest ? target.closest('a[href]') : null;
+                if (link && link.href && link.href.indexOf('ponyisland.net') !== -1) {
+                  window.PiBoomPreload.onTouchAsset(link.href);
+                  var nestedImg = link.querySelector('img');
+                  if (nestedImg && nestedImg.src) {
+                    try {
+                      var nu = new URL(nestedImg.src, location.href);
+                      if (nu.pathname.indexOf('/img/pony/') !== -1) {
+                        nu.searchParams.set('size', '400');
+                        window.PiBoomPreload.onTouchAsset(nu.href);
+                      }
+                    } catch (e) {}
+                  }
+                }
+              }
+              document.addEventListener('pointerdown', function(ev) { warmFromTarget(ev.target); }, { passive: true, capture: true });
+              document.addEventListener('touchstart', function(ev) { warmFromTarget(ev.target); }, { passive: true, capture: true });
             })();
         """
     }

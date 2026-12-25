@@ -3,7 +3,7 @@ package com.sicdub.piboom.data
 import android.content.Context
 import com.sicdub.piboom.model.AppSettings
 import com.sicdub.piboom.model.Bookmarklet
-import com.sicdub.piboom.model.BookmarkletRow
+import com.sicdub.piboom.model.BookmarkletPlacement
 import com.sicdub.piboom.model.PersistedAppState
 import com.sicdub.piboom.model.Quicklink
 import com.sicdub.piboom.model.ThemeColorPreset
@@ -33,27 +33,52 @@ class AppRepository(context: Context) {
         if (!stateFile.exists()) return PersistedAppState()
         return runCatching {
             val loaded = json.decodeFromString<PersistedAppState>(stateFile.readText())
-            normalizeState(loaded)
+            normalizeState(migrateLegacyQuicklinks(loaded))
         }.getOrElse { PersistedAppState() }
     }
 
-    private fun normalizeState(state: PersistedAppState): PersistedAppState {
-        val rows = state.rows.ifEmpty { PersistedAppState.defaultRows() }
-            .sortedBy { it.order }
-            .mapIndexed { idx, r -> r.copy(order = idx) }
-        val activeRowId = if (rows.any { it.id == state.settings.activeRowId }) {
-            state.settings.activeRowId
-        } else {
-            rows.first().id
+    /**
+     * Upgrades placeholder v0.1.0 default quicklinks to verified live ponyisland.net routes
+     * while preserving any custom user-added quicklinks.
+     */
+    private fun migrateLegacyQuicklinks(state: PersistedAppState): PersistedAppState {
+        val legacyDefaultIds = setOf("ql-home", "ql-stable", "ql-quests", "ql-forum", "ql-mail", "ql-market")
+        val currentIds = state.quicklinks.map { it.id }.toSet()
+        if (currentIds == legacyDefaultIds) {
+            return state.copy(quicklinks = PersistedAppState.defaultQuicklinks())
         }
+        return state
+    }
+
+    private fun normalizeState(state: PersistedAppState): PersistedAppState {
         val homeUrl = if (PiUrlPolicy.isPonyIslandUrl(state.settings.homeUrl)) {
             state.settings.homeUrl
         } else {
             AppSettings.DEFAULT_PI_HOME
         }
+        val safeInterval = state.settings.dmCheckIntervalMinutes.coerceIn(15, 120)
+
+        // Ensure bottom bar holds at most MAX_BOTTOM_BAR_BOOKMARKLETS; overflow gracefully moves to sidebar
+        val rawBottom = state.bookmarklets
+            .filter { it.placement == BookmarkletPlacement.BOTTOM_BAR }
+            .sortedBy { it.order }
+        val keptBottom = rawBottom.take(PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS)
+            .mapIndexed { idx, bm -> bm.copy(placement = BookmarkletPlacement.BOTTOM_BAR, order = idx) }
+        val overflowBottom = rawBottom.drop(PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS)
+            .map { it.copy(placement = BookmarkletPlacement.SIDEBAR) }
+
+        val rawSidebar = state.bookmarklets
+            .filter { it.placement == BookmarkletPlacement.SIDEBAR }
+            .sortedBy { it.order }
+        val normalizedSidebar = (overflowBottom + rawSidebar)
+            .mapIndexed { idx, bm -> bm.copy(placement = BookmarkletPlacement.SIDEBAR, order = idx) }
+
         return state.copy(
-            settings = state.settings.copy(activeRowId = activeRowId, homeUrl = homeUrl),
-            rows = rows,
+            settings = state.settings.copy(
+                homeUrl = homeUrl,
+                dmCheckIntervalMinutes = safeInterval
+            ),
+            bookmarklets = keptBottom + normalizedSidebar,
             quicklinks = state.quicklinks.sortedBy { it.order }.mapIndexed { i, q -> q.copy(order = i) }
         )
     }
@@ -88,6 +113,18 @@ class AppRepository(context: Context) {
         it.copy(settings = it.settings.copy(prefetchEnabled = enabled))
     }
 
+    fun setDmNotificationsEnabled(enabled: Boolean) = update {
+        it.copy(settings = it.settings.copy(dmNotificationsEnabled = enabled))
+    }
+
+    fun setDmCheckIntervalMinutes(minutes: Int) = update {
+        it.copy(settings = it.settings.copy(dmCheckIntervalMinutes = minutes))
+    }
+
+    fun setLastNotifiedUnreadCount(count: Int) = update {
+        it.copy(settings = it.settings.copy(lastNotifiedUnreadCount = count.coerceAtLeast(0)))
+    }
+
     fun setHomeUrl(url: String): Boolean {
         if (!PiUrlPolicy.isPonyIslandUrl(url)) return false
         update { it.copy(settings = it.settings.copy(homeUrl = url)) }
@@ -98,65 +135,11 @@ class AppRepository(context: Context) {
         it.copy(settings = it.settings.copy(homeUrl = AppSettings.DEFAULT_PI_HOME))
     }
 
-    fun setActiveRow(rowId: String) = update {
-        it.copy(settings = it.settings.copy(activeRowId = rowId))
-    }
-
     fun setActiveAccountId(accountId: String?) = update {
         it.copy(settings = it.settings.copy(activeAccountId = accountId))
     }
 
-    // --- Bookmarklet Rows ---
-
-    fun addRow(name: String): BookmarkletRow {
-        val trimmed = name.trim().ifBlank { "Reihe ${_state.value.rows.size + 1}" }
-        val newRow = BookmarkletRow(
-            id = UUID.randomUUID().toString(),
-            name = trimmed,
-            order = _state.value.rows.size
-        )
-        update { it.copy(rows = it.rows + newRow) }
-        return newRow
-    }
-
-    fun renameRow(rowId: String, newName: String) {
-        val trimmed = newName.trim()
-        if (trimmed.isBlank()) return
-        update { s ->
-            s.copy(rows = s.rows.map { if (it.id == rowId) it.copy(name = trimmed) else it })
-        }
-    }
-
-    fun moveRow(rowId: String, delta: Int) {
-        update { s ->
-            val list = s.rows.sortedBy { it.order }.toMutableList()
-            val index = list.indexOfFirst { it.id == rowId }
-            val target = index + delta
-            if (index < 0 || target !in list.indices) return@update s
-            val item = list.removeAt(index)
-            list.add(target, item)
-            s.copy(rows = list.mapIndexed { idx, row -> row.copy(order = idx) })
-        }
-    }
-
-    fun deleteRow(rowId: String) {
-        update { s ->
-            if (s.rows.size <= 1) return@update s
-            val remaining = s.rows.filterNot { it.id == rowId }
-            val fallbackRowId = remaining.first().id
-            val reassigned = s.bookmarklets.map { bm ->
-                if (bm.rowId == rowId) bm.copy(rowId = fallbackRowId) else bm
-            }
-            s.copy(
-                rows = remaining,
-                bookmarklets = reindexAllRows(reassigned)
-            )
-        }
-    }
-
-    // --- Bookmarklets ---
-
-    fun countInRow(rowId: String): Int = _state.value.bookmarklets.count { it.rowId == rowId }
+    // --- Bookmarklets (Bottom Quick-Access up to 8 + Left Scrollable Sidebar) ---
 
     fun addOrUpdateBookmarklet(
         existingId: String? = null,
@@ -165,17 +148,26 @@ class AppRepository(context: Context) {
         iconKey: String,
         customBadgeText: String,
         colorKey: String,
-        rowId: String
+        placement: BookmarkletPlacement
     ): Bookmarklet {
         val cleanedCode = BookmarkletParser.parse(rawCode).cleanedCode
         val trimmedName = name.trim().ifBlank { "Bookmarklet" }
         val existing = existingId?.let { id -> _state.value.bookmarklets.find { it.id == id } }
 
-        val targetRowCount = _state.value.bookmarklets.count { it.rowId == rowId && it.id != existingId }
-        val targetOrder = if (existing != null && existing.rowId == rowId) {
-            existing.orderInRow
+        val effectivePlacement = if (
+            placement == BookmarkletPlacement.BOTTOM_BAR &&
+            existing?.placement != BookmarkletPlacement.BOTTOM_BAR &&
+            _state.value.bottomBarBookmarklets.size >= PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS
+        ) {
+            BookmarkletPlacement.SIDEBAR
         } else {
-            targetRowCount
+            placement
+        }
+
+        val targetOrder = if (existing != null && existing.placement == effectivePlacement) {
+            existing.order
+        } else {
+            _state.value.bookmarklets.count { it.placement == effectivePlacement && it.id != existingId }
         }
 
         val item = Bookmarklet(
@@ -186,51 +178,66 @@ class AppRepository(context: Context) {
             iconKey = iconKey,
             customBadgeText = customBadgeText.trim().take(2),
             colorKey = colorKey,
-            rowId = rowId,
-            orderInRow = targetOrder
+            placement = effectivePlacement,
+            order = targetOrder
         )
 
         update { s ->
             val without = s.bookmarklets.filterNot { it.id == item.id }
-            s.copy(bookmarklets = reindexAllRows(without + item))
+            s.copy(bookmarklets = without + item)
         }
         return item
     }
 
     fun deleteBookmarklet(bookmarkletId: String) = update { s ->
-        s.copy(bookmarklets = reindexAllRows(s.bookmarklets.filterNot { it.id == bookmarkletId }))
+        s.copy(bookmarklets = s.bookmarklets.filterNot { it.id == bookmarkletId })
     }
 
-    fun moveBookmarkletWithinRow(bookmarkletId: String, delta: Int) = update { s ->
+    /**
+     * Moves a bookmarklet to a target placement and index.
+     * If moved into a full 8-item bottom bar, the last bottom-bar item gracefully shifts into the sidebar.
+     */
+    fun moveBookmarklet(
+        bookmarkletId: String,
+        targetPlacement: BookmarkletPlacement,
+        targetIndex: Int
+    ) = update { s ->
         val item = s.bookmarklets.find { it.id == bookmarkletId } ?: return@update s
-        val rowItems = s.bookmarklets
-            .filter { it.rowId == item.rowId }
-            .sortedBy { it.orderInRow }
-            .toMutableList()
-        val index = rowItems.indexOfFirst { it.id == bookmarkletId }
-        val target = index + delta
-        if (index < 0 || target !in rowItems.indices) return@update s
-        val removed = rowItems.removeAt(index)
-        rowItems.add(target, removed)
-        val updatedRowItems = rowItems.mapIndexed { idx, bm -> bm.copy(orderInRow = idx) }
-        val others = s.bookmarklets.filterNot { it.rowId == item.rowId }
-        s.copy(bookmarklets = others + updatedRowItems)
+        val bottom = s.bottomBarBookmarklets.filterNot { it.id == bookmarkletId }.toMutableList()
+        val sidebar = s.sidebarBookmarklets.filterNot { it.id == bookmarkletId }.toMutableList()
+
+        val moved = item.copy(placement = targetPlacement)
+        when (targetPlacement) {
+            BookmarkletPlacement.BOTTOM_BAR -> {
+                val safeIdx = targetIndex.coerceIn(0, bottom.size)
+                bottom.add(safeIdx, moved)
+                while (bottom.size > PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS) {
+                    val overflow = bottom.removeAt(bottom.lastIndex)
+                    sidebar.add(0, overflow.copy(placement = BookmarkletPlacement.SIDEBAR))
+                }
+            }
+            BookmarkletPlacement.SIDEBAR -> {
+                val safeIdx = targetIndex.coerceIn(0, sidebar.size)
+                sidebar.add(safeIdx, moved)
+            }
+        }
+
+        val reindexedBottom = bottom.mapIndexed { idx, bm -> bm.copy(placement = BookmarkletPlacement.BOTTOM_BAR, order = idx) }
+        val reindexedSidebar = sidebar.mapIndexed { idx, bm -> bm.copy(placement = BookmarkletPlacement.SIDEBAR, order = idx) }
+        s.copy(bookmarklets = reindexedBottom + reindexedSidebar)
     }
 
-    fun moveBookmarkletToRow(bookmarkletId: String, targetRowId: String) = update { s ->
-        val item = s.bookmarklets.find { it.id == bookmarkletId } ?: return@update s
-        if (item.rowId == targetRowId) return@update s
-        val targetCount = s.bookmarklets.count { it.rowId == targetRowId }
-        val updated = s.bookmarklets.map { bm ->
-            if (bm.id == bookmarkletId) bm.copy(rowId = targetRowId, orderInRow = targetCount) else bm
+    fun moveBookmarkletWithinPlacement(bookmarkletId: String, delta: Int) {
+        val current = _state.value.bookmarklets.find { it.id == bookmarkletId } ?: return
+        val list = if (current.placement == BookmarkletPlacement.BOTTOM_BAR) {
+            _state.value.bottomBarBookmarklets
+        } else {
+            _state.value.sidebarBookmarklets
         }
-        s.copy(bookmarklets = reindexAllRows(updated))
-    }
-
-    private fun reindexAllRows(list: List<Bookmarklet>): List<Bookmarklet> {
-        return list.groupBy { it.rowId }.flatMap { (_, items) ->
-            items.sortedBy { it.orderInRow }.mapIndexed { idx, bm -> bm.copy(orderInRow = idx) }
-        }
+        val idx = list.indexOfFirst { it.id == bookmarkletId }
+        val target = idx + delta
+        if (idx < 0 || target !in list.indices) return
+        moveBookmarklet(bookmarkletId, current.placement, target)
     }
 
     // --- Quicklinks ---

@@ -36,6 +36,10 @@ object PiUrlPolicy {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return PONYISLAND_HOST
         val fragment = uri.rawFragment
         if (!fragment.isNullOrBlank()) {
+            val subMatch = Regex("sub=([a-zA-Z0-9_-]+)").find(fragment)
+            if (subMatch != null) {
+                return "$PONYISLAND_HOST · ${subMatch.groupValues[1]}"
+            }
             val srcMatch = Regex("src=([a-zA-Z0-9_-]+)").find(fragment)
             if (srcMatch != null) {
                 return "$PONYISLAND_HOST · ${srcMatch.groupValues[1]}"

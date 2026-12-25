@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,9 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -37,13 +39,9 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -65,7 +64,7 @@ import com.sicdub.piboom.ui.icons.BookmarkletIconCatalog
 import kotlin.math.roundToInt
 
 /**
- * Compact edge swipe handle that uses a bounded Android systemGestureExclusionRect
+ * Compact right-edge swipe handle that uses a bounded Android systemGestureExclusionRect
  * so users can swipe open PI Quicklinks without breaking Android's System Back gesture.
  */
 @Composable
@@ -79,22 +78,23 @@ fun QuicklinksEdgeSwipeHandle(
     Surface(
         onClick = onOpen,
         shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 3.dp,
+        shadowElevation = 2.dp,
         modifier = modifier
-            .width(24.dp)
-            .height(72.dp)
+            .width(20.dp)
+            .height(64.dp)
             .onGloballyPositioned { coords ->
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val b = coords.boundsInWindow()
-                    view.systemGestureExclusionRects = listOf(
-                        Rect(
-                            b.left.roundToInt(),
-                            b.top.roundToInt(),
-                            b.right.roundToInt(),
-                            b.bottom.roundToInt()
-                        )
+                    val existing = view.systemGestureExclusionRects.filterNot {
+                        it.left > 200
+                    }
+                    view.systemGestureExclusionRects = existing + Rect(
+                        b.left.roundToInt(),
+                        b.top.roundToInt(),
+                        b.right.roundToInt(),
+                        b.bottom.roundToInt()
                     )
                 }
             }
@@ -103,7 +103,7 @@ fun QuicklinksEdgeSwipeHandle(
                     onDragStart = { dragDelta = 0f },
                     onHorizontalDrag = { _, amount -> dragDelta += amount },
                     onDragEnd = {
-                        if (dragDelta < -32f) {
+                        if (dragDelta < -28f) {
                             onOpen()
                         }
                         dragDelta = 0f
@@ -117,12 +117,15 @@ fun QuicklinksEdgeSwipeHandle(
                 imageVector = Icons.Outlined.ChevronLeft,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
 }
 
+/**
+ * Slim right-side Quicklinks drop-out sized tightly to fit small icons + label text.
+ */
 @Composable
 fun QuicklinksDrawerOverlay(
     visible: Boolean,
@@ -142,7 +145,7 @@ fun QuicklinksDrawerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.36f))
+                    .background(Color.Black.copy(alpha = 0.28f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -163,16 +166,17 @@ fun QuicklinksDrawerOverlay(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 tonalElevation = 4.dp,
                 shadowElevation = 8.dp,
-                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
                 modifier = Modifier
-                    .width(292.dp)
+                    .width(IntrinsicSize.Max)
+                    .widthIn(min = 160.dp, max = 216.dp)
                     .fillMaxHeight()
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { swipeClose = 0f },
                             onHorizontalDrag = { _, amount -> swipeClose += amount },
                             onDragEnd = {
-                                if (swipeClose > 72f) onDismiss()
+                                if (swipeClose > 56f) onDismiss()
                                 swipeClose = 0f
                             }
                         )
@@ -180,88 +184,62 @@ fun QuicklinksDrawerOverlay(
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxHeight()
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "PI Quicklinks",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Quicklinks",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Schließen")
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Schließen",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    LazyColumn(
-                        modifier = Modifier.weight(1f)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 4.dp)
                     ) {
-                        item {
-                            ListItem(
-                                headlineContent = { Text("Startseite öffnen") },
-                                supportingContent = {
-                                    Text(
-                                        text = homeUrl.removePrefix("https://"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Home,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                colors = ListItemDefaults.colors(
-                                    containerColor = Color.Transparent
-                                ),
-                                modifier = Modifier.clickable {
-                                    onSelectUrl(homeUrl)
-                                    onDismiss()
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                            )
-                        }
+                        CompactQuicklinkRow(
+                            icon = Icons.Outlined.Home,
+                            label = "Startseite",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                onSelectUrl(homeUrl)
+                                onDismiss()
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
 
-                        items(quicklinks, key = { it.id }) { link ->
-                            ListItem(
-                                headlineContent = {
-                                    Text(
-                                        text = link.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = link.url.removePrefix("https://ponyisland.net"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                },
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = BookmarkletIconCatalog.iconFor(link.iconKey),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.clickable {
+                        quicklinks.forEach { link ->
+                            CompactQuicklinkRow(
+                                icon = BookmarkletIconCatalog.iconFor(link.iconKey),
+                                label = link.label,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = {
                                     onSelectUrl(link.url)
                                     onDismiss()
                                 }
@@ -274,42 +252,61 @@ fun QuicklinksDrawerOverlay(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(vertical = 4.dp)
                     ) {
-                        OutlinedButton(
+                        CompactQuicklinkRow(
+                            icon = Icons.Outlined.BookmarkAdded,
+                            label = "Als Home setzen",
+                            tint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 onSetCurrentAsHome()
                                 onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.BookmarkAdded,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Aktuelle Seite als Home")
-                        }
-                        TextButton(
+                            }
+                        )
+                        CompactQuicklinkRow(
+                            icon = Icons.Outlined.Edit,
+                            label = "Bearbeiten",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = {
                                 onDismiss()
                                 onEditQuicklinks()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Quicklinks bearbeiten")
-                        }
+                            }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactQuicklinkRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.width(4.dp))
     }
 }
