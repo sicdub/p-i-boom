@@ -78,7 +78,7 @@ data class AppSettings(
 @Serializable
 data class PersistedAppState(
     val settings: AppSettings = AppSettings(),
-    val bookmarklets: List<Bookmarklet> = emptyList(),
+    val bookmarklets: List<Bookmarklet> = defaultBookmarklets(),
     val quicklinks: List<Quicklink> = defaultQuicklinks()
 ) {
     val bottomBarBookmarklets: List<Bookmarklet>
@@ -93,6 +93,18 @@ data class PersistedAppState(
 
     companion object {
         const val MAX_BOTTOM_BAR_BOOKMARKLETS = 8
+
+        fun defaultBookmarklets(): List<Bookmarklet> = listOf(
+            Bookmarklet(
+                id = "bm-starter-reload",
+                name = "Reload",
+                code = "location.reload();",
+                iconKey = "bolt",
+                colorKey = "blue",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 0
+            )
+        )
 
         fun defaultQuicklinks(): List<Quicklink> = listOf(
             Quicklink(

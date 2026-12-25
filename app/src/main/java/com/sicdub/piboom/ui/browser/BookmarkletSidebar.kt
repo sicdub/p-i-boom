@@ -269,6 +269,7 @@ fun LeftBookmarkletSidebarOverlay(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
+                            userScrollEnabled = dragState.draggingItem == null,
                             contentPadding = PaddingValues(6.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),

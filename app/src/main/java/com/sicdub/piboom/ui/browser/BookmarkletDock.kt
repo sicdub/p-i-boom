@@ -138,12 +138,23 @@ fun BookmarkletDock(
                 Surface(
                     onClick = { onOpenImport(BookmarkletPlacement.BOTTOM_BAR) },
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = if (isHoverTarget) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        width = if (isHoverTarget) 2.dp else 1.dp,
+                        color = if (isHoverTarget) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .height(54.dp)
+                        .height(56.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp),
@@ -158,9 +169,17 @@ fun BookmarkletDock(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Bookmarklet einfügen (bis zu 8 unten · 1s halten zum Verschieben)",
+                            text = if (isHoverTarget) {
+                                "Hier in der Schnellleiste ablegen"
+                            } else {
+                                "Bookmarklet einfügen (bis zu 8 unten · 1s halten zum Verschieben)"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isHoverTarget) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

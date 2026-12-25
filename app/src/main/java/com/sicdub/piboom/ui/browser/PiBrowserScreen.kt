@@ -700,10 +700,14 @@ fun PiBrowserScreen(
 
         // Floating Drag Ghost following user's finger across Bottom Bar <-> Left Sidebar
         dragState.draggingItem?.let { dragged ->
-            val ghostWidthPx = with(density) { 74.dp.toPx() }
-            val ghostHeightPx = with(density) { 60.dp.toPx() }
+            val ghostWidthPx = with(density) { 78.dp.toPx() }
+            val ghostHeightPx = with(density) { 62.dp.toPx() }
             val localPos = dragState.dragWindowPos - rootOriginInWindow
-            Box(
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                shadowElevation = 12.dp,
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -711,8 +715,7 @@ fun PiBrowserScreen(
                             y = (localPos.y - ghostHeightPx / 2f).roundToInt()
                         )
                     }
-                    .width(74.dp)
-                    .shadow(10.dp, RoundedCornerShape(12.dp))
+                    .width(78.dp)
             ) {
                 BookmarkletSlotCard(
                     bookmarklet = dragged,

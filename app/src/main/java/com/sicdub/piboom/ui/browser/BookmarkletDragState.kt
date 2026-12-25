@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -54,12 +55,12 @@ class BookmarkletDragState {
 
     fun isHoveringBottomBar(): Boolean {
         val b = bottomBarBounds ?: return false
-        return draggingItem != null && b.contains(dragWindowPos)
+        return draggingItem != null && dragWindowPos.y >= (b.top - 56f)
     }
 
     fun isHoveringSidebar(sidebarOpen: Boolean): Boolean {
         val s = sidebarBounds ?: return false
-        return draggingItem != null && sidebarOpen && s.contains(dragWindowPos)
+        return draggingItem != null && sidebarOpen && !isHoveringBottomBar() && s.contains(dragWindowPos)
     }
 
     /**
@@ -75,7 +76,7 @@ class BookmarkletDragState {
         val pos = dragWindowPos
 
         val bBounds = bottomBarBounds
-        if (bBounds != null && pos.y >= bBounds.top - 24f) {
+        if (bBounds != null && pos.y >= bBounds.top - 56f) {
             val others = bottomItems.filterNot { it.id == dragged.id }
             var insertIdx = others.size
             for ((idx, item) in others.withIndex()) {
@@ -90,7 +91,7 @@ class BookmarkletDragState {
 
         val sBounds = sidebarBounds
         val droppedInLeftZone = (sidebarOpen && sBounds != null && sBounds.contains(pos)) ||
-            (pos.x <= screenWidthPx * 0.42f && (bBounds == null || pos.y < bBounds.top - 24f))
+            (pos.x <= screenWidthPx * 0.45f && (bBounds == null || pos.y < bBounds.top - 56f))
 
         if (droppedInLeftZone) {
             val others = sidebarItems.filterNot { it.id == dragged.id }
@@ -141,6 +142,9 @@ fun Modifier.bookmarkletWiggle(
  * - 1-second hold (1000ms): triggers haptic buzz, enters wiggle mode, and immediately starts dragging
  * - Drag in wiggle mode: picks up immediately to reorder or move between bottom bar & left sidebar
  * - Tap in wiggle mode: edits bookmarklet
+ *
+ * IMPORTANT: pointerInput is keyed ONLY on bookmarklet.id (never on dragState.wiggleMode),
+ * so transitioning into wiggleMode never cancels the active drag gesture.
  */
 fun Modifier.bookmarkletTouchGesture(
     bookmarklet: Bookmarklet,
@@ -154,21 +158,30 @@ fun Modifier.bookmarkletTouchGesture(
     val haptic = LocalHapticFeedback.current
     val holdDurationMs = 1000L
 
-    this.pointerInput(bookmarklet.id, dragState.wiggleMode) {
+    val latestBookmarklet by rememberUpdatedState(bookmarklet)
+    val latestOriginProvider by rememberUpdatedState(windowOriginProvider)
+    val latestOnRun by rememberUpdatedState(onRun)
+    val latestOnEdit by rememberUpdatedState(onEdit)
+    val latestAutoOpen by rememberUpdatedState(onDragAutoOpenSidebar)
+    val latestOnDrop by rememberUpdatedState(onDrop)
+
+    this.pointerInput(bookmarklet.id) {
         val touchSlop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val downPos = down.position
+            val startedInWiggle = dragState.wiggleMode
 
-            if (!dragState.wiggleMode) {
+            if (!startedInWiggle) {
                 var movedTooFar = false
                 var liftedEarly = false
+                var lastLocalPos = downPos
 
-                // Wait up to 1000ms for either release (normal tap) or scroll cancel
                 val timedOut = withTimeoutOrNull(holdDurationMs) {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                        lastLocalPos = change.position
                         if (!change.pressed) {
                             liftedEarly = true
                             break
@@ -183,54 +196,60 @@ fun Modifier.bookmarkletTouchGesture(
                 } ?: true
 
                 if (liftedEarly && !movedTooFar) {
-                    onRun()
+                    latestOnRun()
                     return@awaitEachGesture
                 }
                 if (movedTooFar || !timedOut) {
                     return@awaitEachGesture
                 }
 
-                // 1000ms hold reached -> enter wiggle mode and start dragging immediately!
+                // 1000ms hold reached -> enter wiggle mode and start dragging seamlessly
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                val origin = windowOriginProvider()
-                val initialWindowPos = origin + downPos
-                dragState.startDrag(bookmarklet, initialWindowPos)
-                onDragAutoOpenSidebar(initialWindowPos)
+                val initialWindowPos = latestOriginProvider() + lastLocalPos
+                dragState.startDrag(latestBookmarklet, initialWindowPos)
+                latestAutoOpen(initialWindowPos)
 
-                trackActiveDrag(
-                    pointerId = down.id,
-                    dragState = dragState,
-                    windowOriginProvider = windowOriginProvider,
-                    onDragAutoOpenSidebar = onDragAutoOpenSidebar,
-                    onDrop = onDrop
-                )
+                try {
+                    trackActiveDrag(
+                        pointerId = down.id,
+                        dragState = dragState,
+                        windowOriginProvider = { latestOriginProvider() },
+                        onDragAutoOpenSidebar = { latestAutoOpen(it) }
+                    )
+                } finally {
+                    latestOnDrop()
+                }
             } else {
                 // Already in wiggle mode: drag past small slop immediately, or tap to edit
                 var startedDrag = false
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: continue
-                    if (!change.pressed) {
-                        if (!startedDrag) {
-                            onEdit()
-                        } else {
-                            onDrop()
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                        if (!change.pressed) {
+                            if (!startedDrag) {
+                                latestOnEdit()
+                            }
+                            break
                         }
-                        break
+                        val dist = (change.position - downPos).getDistance()
+                        if (!startedDrag && dist > (touchSlop * 0.5f)) {
+                            startedDrag = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val wPos = latestOriginProvider() + change.position
+                            dragState.startDrag(latestBookmarklet, wPos)
+                            latestAutoOpen(wPos)
+                        }
+                        if (startedDrag) {
+                            if (change.positionChanged()) change.consume()
+                            val wPos = latestOriginProvider() + change.position
+                            dragState.updateDrag(wPos)
+                            latestAutoOpen(wPos)
+                        }
                     }
-                    val dist = (change.position - downPos).getDistance()
-                    if (!startedDrag && dist > (touchSlop * 0.6f)) {
-                        startedDrag = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val wPos = windowOriginProvider() + change.position
-                        dragState.startDrag(bookmarklet, wPos)
-                        onDragAutoOpenSidebar(wPos)
-                    }
+                } finally {
                     if (startedDrag) {
-                        if (change.positionChanged()) change.consume()
-                        val wPos = windowOriginProvider() + change.position
-                        dragState.updateDrag(wPos)
-                        onDragAutoOpenSidebar(wPos)
+                        latestOnDrop()
                     }
                 }
             }
@@ -242,14 +261,12 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
     pointerId: androidx.compose.ui.input.pointer.PointerId,
     dragState: BookmarkletDragState,
     windowOriginProvider: () -> Offset,
-    onDragAutoOpenSidebar: (windowPos: Offset) -> Unit,
-    onDrop: () -> Unit
+    onDragAutoOpenSidebar: (windowPos: Offset) -> Unit
 ) {
     while (true) {
         val event = awaitPointerEvent()
         val change: PointerInputChange = event.changes.firstOrNull { it.id == pointerId } ?: continue
         if (!change.pressed) {
-            onDrop()
             break
         }
         if (change.positionChanged()) change.consume()
