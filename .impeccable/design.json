@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-25T16:05:00Z",
+  "title": "Design System: PI-BOOM",
+  "extensions": {
+    "colorMeta": {
+      "ocean-primary": {
+        "role": "primary",
+        "displayName": "Ocean Primary",
+        "canonical": "#1a56db",
+        "tonalRamp": [
+          "#0a2458",
+          "#10327a",
+          "#1643a8",
+          "#1a56db",
+          "#3b76f0",
+          "#6ca0f8",
+          "#a8c7fc",
+          "#dbeafe"
+        ]
+      },
+      "forest-primary": {
+        "role": "primary",
+        "displayName": "Forest Primary",
+        "canonical": "#1b6b4f",
+        "tonalRamp": [
+          "#062419",
+          "#0a3827",
+          "#12513a",
+          "#1b6b4f",
+          "#2f8c6b",
+          "#54b08f",
+          "#8dd4b9",
+          "#d1f2e4"
+        ]
+      },
+      "amber-primary": {
+        "role": "primary",
+        "displayName": "Warm Amber",
+        "canonical": "#b45309",
+        "tonalRamp": [
+          "#3d1902",
+          "#5c2704",
+          "#853a06",
+          "#b45309",
+          "#d97706",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7"
+        ]
+      },
+      "light-surface": {
+        "role": "neutral",
+        "displayName": "Light Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#111827",
+          "#1f2937",
+          "#374151",
+          "#4b5563",
+          "#6b7280",
+          "#9ca3af",
+          "#e5e7eb",
+          "#ffffff"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Surface",
+        "canonical": "#111318",
+        "tonalRamp": [
+          "#0c0e12",
+          "#111318",
+          "#171a21",
+          "#1c2028",
+          "#242933",
+          "#2f3542",
+          "#6b7280",
+          "#e5e7eb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title-medium": {
+        "displayName": "Title Medium",
+        "purpose": "Sheet headers and row card titles."
+      },
+      "body-medium": {
+        "displayName": "Body Medium",
+        "purpose": "URL pill, list labels, and settings text."
+      },
+      "label-small": {
+        "displayName": "Label Small",
+        "purpose": "Compact single-line bookmarklet slot captions."
+      }
+    },
+    "shadows": [
+      {
+        "name": "handle-elevation",
+        "value": "0 2px 6px rgba(0,0,0,0.16)",
+        "purpose": "Quicklinks edge swipe handle"
+      },
+      {
+        "name": "drawer-elevation",
+        "value": "0 8px 24px rgba(0,0,0,0.22)",
+        "purpose": "Quicklinks side drawer overlay"
+      }
+    ],
+    "motion": [
+      {
+        "name": "slot-feedback",
+        "value": "180ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Bookmarklet tap active border and surface highlight"
+      },
+      {
+        "name": "drawer-slide",
+        "value": "220ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Quicklinks drawer enter/exit"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-phone",
+        "value": "390dp"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bookmarklet Slot Button",
+      "kind": "button",
+      "refersTo": "bookmarklet-slot",
+      "description": "One of five equal-width bottom dock buttons executing a manual bookmarklet on tap.",
+      "html": "<button class=\"ds-bm-slot\"><span class=\"ds-bm-badge\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 2l3 7h7l-5.5 4.5 2 7.5L12 17l-6.5 4 2-7.5L2 9h7z\"/></svg></span><span class=\"ds-bm-label\">Mass Quest</span></button>",
+      "css": ".ds-bm-slot{width:70px;height:62px;border-radius:12px;background:#ffffff;border:1px solid #e5e7eb;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;font-family:Roboto,sans-serif;transition:border-color 180ms,background 180ms}.ds-bm-slot:hover,.ds-bm-slot:focus-visible{border-color:#1a56db;background:#eff6ff;outline:none}.ds-bm-badge{width:30px;height:30px;border-radius:8px;background:#dbeafe;color:#1d4ed8;display:grid;place-items:center}.ds-bm-label{font-size:10.5px;font-weight:500;color:#111827;max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    },
+    {
+      "name": "Row Filter Chip",
+      "kind": "chip",
+      "description": "Switches the visible 5-slot bookmarklet row in the bottom dock.",
+      "html": "<button class=\"ds-row-chip ds-row-chip-on\">Quests</button>",
+      "css": ".ds-row-chip{padding:6px 14px;border-radius:8px;border:1px solid #e5e7eb;background:#f3f4f6;color:#374151;font:500 12px/1 Roboto,sans-serif;cursor:pointer}.ds-row-chip-on{background:#dbeafe;border-color:#1a56db;color:#0f2c6b}"
+    },
+    {
+      "name": "Top URL & Account Pill",
+      "kind": "nav",
+      "refersTo": "top-url-pill",
+      "description": "Displays the current ponyisland.net section, cache hit rate, and active account trigger.",
+      "html": "<div class=\"ds-url-pill\"><span class=\"ds-url-txt\">ponyisland.net · quests</span><span class=\"ds-acct-chip\">Main</span></div>",
+      "css": ".ds-url-pill{height:38px;border-radius:18px;background:#ffffff;border:1px solid #e5e7eb;padding:0 6px 0 12px;display:inline-flex;align-items:center;gap:10px;font-family:Roboto,sans-serif}.ds-url-txt{font-size:13px;color:#111827}.ds-acct-chip{font-size:11px;font-weight:500;background:#e5e7eb;color:#1f2937;padding:4px 9px;border-radius:12px}"
+    },
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "description": "Saves a bookmarklet, Home URL, or encrypted account.",
+      "html": "<button class=\"ds-btn-primary\">Speichern</button>",
+      "css": ".ds-btn-primary{height:40px;padding:0 20px;border-radius:20px;border:none;background:#1a56db;color:#ffffff;font:500 13px/1 Roboto,sans-serif;cursor:pointer}.ds-btn-primary:hover{background:#1643a8}"
+    },
+    {
+      "name": "Bookmarklet Code Input",
+      "kind": "input",
+      "description": "Monospace text area for pasting raw or URL-encoded bookmarklet snippets.",
+      "html": "<textarea class=\"ds-code-input\" rows=\"3\">javascript:(function(){/* PI helper */})();</textarea>",
+      "css": ".ds-code-input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #9ca3af;background:#ffffff;color:#111827;font:400 12px/1.4 monospace}.ds-code-input:focus{border-color:#1a56db;outline:1px solid #1a56db}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Quiet Native Companion",
+    "overview": "PI-BOOM embraces the cleanest native Android Material Design 3 canon at the craft bar of Chrome for Android, Hermit, and Google's own Material 3 utilities. PonyIsland owns the canvas; app chrome stays calm, predictable, and thumb-reachable so players spend zero attention fighting the browser.\n\nLight Mode pairs naturally with PonyIsland's native light web pages, while Dark Mode is a first-class dark tonal scheme with user-selectable accent color (Android 12+ Material You Dynamic Color plus five static presets down to Android 9 / API 28) and an optional page-background darkening filter that preserves pony artwork colors.",
+    "keyCharacteristics": [
+      "Native Material 3 color roles, Roboto type scale in sp, and standard Android components throughout.",
+      "Full-bleed WebView framed by a 54dp top bar and a compact 1-row x 5-slot bottom bookmarklet dock.",
+      "Per-bookmarklet tinted icon badges kept inside clean 30dp containers so five buttons side-by-side scan instantaneously.",
+      "Edge-to-edge Window Insets and bounded gesture exclusion so swipe Quicklinks never clash with Android System Back."
+    ],
+    "rules": [
+      {
+        "name": "The Badge Quarantine Rule",
+        "body": "Chrome stays strictly in Material 3 neutral and theme roles; user-chosen bookmarklet hues (Blue, Emerald, Amber, Rose, Violet, Teal, Coral, Slate) live solely inside each 30dp icon badge so five neighbors stay scannable without visual noise.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep all ponyisland.net navigation inside the WebView and route every external link to Android's default browser.",
+      "Do use Material 3 color roles and sp units so Light Mode, Dark Mode, Dynamic Color, and 1.3x font scale remain legible.",
+      "Do execute bookmarklets strictly on explicit user tap with immediate visual confirmation and Snackbar error reporting."
+    ],
+    "donts": [
+      "Don't add automated timers, loops, or background gameplay actions that could violate PonyIsland's Terms of Service.",
+      "Don't hijack Android's outer-edge System Back gesture for the Quicklinks drawer; keep gesture exclusion bounded to the handle.",
+      "Don't hardcode raw light-only colors on chrome surfaces or invert PonyIsland <img>/<canvas> artwork in dark mode."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "496fabf8f9d02d3eeb91733cc54496046369f240779deedc6963bd7f0df88ade"
+  }
+}

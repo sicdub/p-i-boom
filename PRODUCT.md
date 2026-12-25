@@ -38,28 +38,32 @@ A single-purpose, ToS-respecting, Apache-2.0 open-source Android companion brows
 ## Capabilities and Constraints
 
 - **Confirmed capabilities:**
-  - Single-site browser exclusively locked to `ponyisland.net` (opens automatically on launch).
+  - Single-site browser exclusively locked to `ponyisland.net` (opens configurable Home page on launch, defaulting to `https://ponyisland.net/`).
+  - External links outside `ponyisland.net` open in the Android OS default browser rather than inside the app.
+  - Minimum supported Android version: **Android 9 (API 28)** so older community devices remain supported.
+  - Settings cover: Dark / Light / System theme + user theme color (and optional PI dark-page toggle), Bookmarklet Settings (rows, order, import, icon assignment), "Set Home" (saves the currently displayed `ponyisland.net` page as startup Home, with reset to PI Home), Quicklinks editor, and Credentials management (add, switch, delete saved accounts).
   - Secure multi-account credential storage (Main + Sub-Accounts) using Android Credential Manager / Android Keystore with convenient account switching.
   - Performant image and link caching plus preloading optimized for international users with higher latency.
-  - Bookmarklet Enabler: text-based bookmarklet import; each bookmarklet is stored with user-assigned **name**, **date saved**, **JavaScript code**, and **icon/symbol**.
+  - Bookmarklet Enabler: text-based bookmarklet import; each bookmarklet is stored with user-assigned **name**, **date saved**, **JavaScript code**, **icon/symbol** (curated icon library plus optional emoji/short text label and per-bookmarklet color badge), and **row assignment**.
+  - Typical scale: ~10–30 bookmarklets organized across 2–6 rows.
   - Bottom bookmarklet bar displaying **5 bookmarklets side-by-side** in 1 visible row at a time, with swipe/switcher navigation across user-configured rows.
   - Settings screen to configure which bookmarklets belong to which row and their order.
   - Swipe-revealed Quicklinks bar with customizable PonyIsland shortcuts (e.g., Stable, Forum, Quests).
+  - User-selectable theme color / Material You Dynamic Color with first-class Light and Dark Mode support, plus an optional toggle to adapt `ponyisland.net`'s native light page background when Dark Mode is enabled.
 - **Hard constraints:**
   - **Strict ToS compliance / no botting:** Bookmarklets and actions must only execute on explicit user tap — never autonomous background automation, scraping bots, or unattended gameplay loops.
   - **Open-source license:** Apache License 2.0 (free to use, copy, modify, and redistribute).
   - **Single-site scope:** Only `ponyisland.net` is browsed inside the app.
 - **Open / undecided decisions:**
-  - Exact default set of PonyIsland Quicklink URLs to pre-populate on first launch (user can edit them, defaults to be verified against live `ponyisland.net` routes).
+  - Exact default set of PonyIsland Quicklink URLs to pre-populate on first launch (editable by the user; defaults to be refined against live `ponyisland.net` routes).
   - Whether bookmarklet collections can also be exported/shared as text/JSON bundles between Discord friends (nice-to-have, not yet decided).
-  - Minimum supported Android API level (e.g., Android 9 / API 28+ vs. Android 10 / API 29+).
-  - Exact behavior for external links clicked inside PonyIsland (e.g., open in system browser vs. block).
 
 ## Brand Commitments
 
 - **Working name:** Pony Island Bookmarklet Enabler (`p-i-boom`).
 - **License & ethos:** Free, community-built, open-source under Apache-2.0 (`https://github.com/sicdub/p-i-boom`).
 - **No commercial framing:** Built by and for friends/community members, no accounts/telemetry/monetization.
+- **Visual direction preference (standing):** Cleanest native Android Material 3 standard executed at full craft alongside Chrome for Android, Hermit (Lite Apps Browser), and Google Material 3 apps (e.g., Google Keep / Pixel Settings) — supporting Dynamic Color / user-chosen theme color, Light Mode (matching PonyIsland's native light appearance), Dark Mode, and optional PonyIsland page background adaptation when Dark Mode is enabled.
 
 ## Evidence on Hand
 

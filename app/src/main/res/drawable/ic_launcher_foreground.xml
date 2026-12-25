@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean bookmark ribbon + spark glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,26h40c3.3,0 6,2.7 6,6v50l-26,-13l-26,13V32C28,28.7 30.7,26 34,26z" />
+    <path
+        android:fillColor="#1A56DB"
+        android:pathData="M54,37l3.5,8.5L66,49l-8.5,3.5L54,61l-3.5,-8.5L42,49l8.5,-3.5z" />
+</vector>

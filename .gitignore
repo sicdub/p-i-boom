@@ -25,3 +25,10 @@ Thumbs.db
 *.swo
 *~
 .vscode/
+
+# Impeccable local/transient artifacts (keep PRODUCT.md, DESIGN.md, .impeccable/surfaces/, .impeccable/design.json tracked)
+.impeccable/config.local.json
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/build/
+
