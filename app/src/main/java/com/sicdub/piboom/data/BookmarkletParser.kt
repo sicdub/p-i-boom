@@ -1,6 +1,5 @@
 package com.sicdub.piboom.data
 
-import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 data class ParsedBookmarklet(
@@ -26,10 +25,8 @@ object BookmarkletParser {
 
         var decoded = false
         if (looksPercentEncoded(code)) {
-            val candidate = runCatching {
-                URLDecoder.decode(code.replace("+", "%2B"), StandardCharsets.UTF_8.name())
-            }.getOrNull()
-            if (!candidate.isNullOrBlank()) {
+            val candidate = decodeValidPercentSequences(code)
+            if (candidate != code && candidate.isNotBlank()) {
                 code = candidate.trim()
                 decoded = true
             }
@@ -62,10 +59,38 @@ object BookmarkletParser {
     }
 
     private fun looksPercentEncoded(code: String): Boolean {
-        val encodedTokens = listOf("%20", "%28", "%29", "%7B", "%7D", "%3B", "%22", "%27")
+        val encodedTokens = listOf("%20", "%28", "%29", "%7B", "%7D", "%3B", "%22", "%27", "%60", "%3C", "%3E")
         val hits = encodedTokens.count { code.contains(it, ignoreCase = true) }
         return hits >= 2
     }
+
+    /**
+     * Safely decodes valid `%XX` UTF-8 hex escapes while preserving stray literal `%` characters
+     * (such as `.replace(%22%%22,%22%22)` or JS modulo `x % 2`) that break standard URLDecoder.
+     */
+    private fun decodeValidPercentSequences(input: String): String {
+        val sb = StringBuilder(input.length)
+        var i = 0
+        while (i < input.length) {
+            val ch = input[i]
+            if (ch == '%' && i + 2 < input.length && isHex(input[i + 1]) && isHex(input[i + 2])) {
+                val byteList = ArrayList<Byte>()
+                while (i + 2 < input.length && input[i] == '%' && isHex(input[i + 1]) && isHex(input[i + 2])) {
+                    val value = input.substring(i + 1, i + 3).toInt(16)
+                    byteList.add(value.toByte())
+                    i += 3
+                }
+                sb.append(String(byteList.toByteArray(), StandardCharsets.UTF_8))
+            } else {
+                sb.append(ch)
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun isHex(c: Char): Boolean =
+        c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 
     private fun validateBasicBalance(code: String): String? {
         if (code.isBlank()) return "Bitte füge gültigen JavaScript-Code ein."

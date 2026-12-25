@@ -672,7 +672,15 @@ fun PiBrowserScreen(
             onSelectUrl = { url ->
                 pageError = null
                 onCurrentUrlChange(url)
-                webViewRef?.loadUrl(url)
+                val wv = webViewRef
+                val spaHash = PiUrlPolicy.extractSpaHash(url)
+                if (wv != null && spaHash != null && PiUrlPolicy.isPonyIslandUrl(wv.url)) {
+                    // Instant in-SPA hash navigation (keeps header, CSS & jQuery hot in memory!)
+                    val hashJson = json.encodeToString(kotlinx.serialization.serializer(), spaHash)
+                    wv.evaluateJavascript("window.location.hash = $hashJson;", null)
+                } else {
+                    wv?.loadUrl(url)
+                }
             },
             onSetCurrentAsHome = { onSetCurrentAsHome(currentUrl) },
             onEditQuicklinks = onOpenQuicklinksEditor

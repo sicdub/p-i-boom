@@ -55,4 +55,16 @@ object PiUrlPolicy {
         val path = uri.path?.trim('/')
         return if (path.isNullOrBlank()) PONYISLAND_HOST else "$PONYISLAND_HOST/$path"
     }
+
+    /**
+     * Extracts `#!/?...` hash fragment when target is an in-SPA ponyisland.net route,
+     * allowing instant hash navigation without reloading the SPA shell.
+     */
+    fun extractSpaHash(targetUrl: String): String? {
+        if (!isPonyIslandUrl(targetUrl)) return null
+        val hashIdx = targetUrl.indexOf('#')
+        if (hashIdx < 0) return null
+        val hash = targetUrl.substring(hashIdx)
+        return if (hash.startsWith("#!")) hash else null
+    }
 }

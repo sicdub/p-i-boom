@@ -124,7 +124,8 @@ object DmNotificationManager {
     fun parseUnreadCountFromHtml(html: String): Int? {
         if (html.isBlank()) return null
         val patterns = listOf(
-            Regex("""(?:src=messages|messages|mail)[^<\n]{0,80}\((\d+)\)""", RegexOption.IGNORE_CASE),
+            Regex("""class\s*=\s*['"]contact['"][^>]*>\s*<span\s+class\s*=\s*['"]counter['"][^>]*>\s*(\d+)\s*</span>""", RegexOption.IGNORE_CASE),
+            Regex("""(?:src=contact&(?:amp;)?sub=messages|src=messages|messages|mail)[^<\n]{0,80}\((\d+)\)""", RegexOption.IGNORE_CASE),
             Regex("""unread[^0-9]{0,20}(\d+)""", RegexOption.IGNORE_CASE),
             Regex("""new\s+messages?[^0-9]{0,16}(\d+)""", RegexOption.IGNORE_CASE)
         )
@@ -133,7 +134,12 @@ object DmNotificationManager {
             val count = match?.groupValues?.getOrNull(1)?.toIntOrNull()
             if (count != null) return count
         }
-        return if (html.contains("src=messages", ignoreCase = true) || html.contains("Logout", ignoreCase = true)) {
+        return if (
+            Regex("""class\s*=\s*['"]logged_in['"]""", RegexOption.IGNORE_CASE).containsMatchIn(html) ||
+            html.contains("sub=messages", ignoreCase = true) ||
+            html.contains("src=messages", ignoreCase = true) ||
+            html.contains("Logout", ignoreCase = true)
+        ) {
             0
         } else {
             null
@@ -142,17 +148,24 @@ object DmNotificationManager {
 
     /**
      * Read-only live DOM check executed on PonyIsland pages when the user has opted into DM notifications.
+     * Targets PonyIsland's verified `<span class='contact'><span class='counter'>` badge first.
      */
     const val DETECT_UNREAD_DOM_JS: String = """
         (function() {
           try {
-            var links = document.querySelectorAll('a[href*="messages"], a[href*="mail"], .unread, [class*="message"]');
+            var counter = document.querySelector('header .contact .counter, #main-nav .contact .counter');
+            if (counter) {
+              var num = parseInt((counter.textContent || '').replace(/[^\d]/g, ''), 10);
+              if (!isNaN(num)) return String(num);
+              if (document.querySelector('header.logged_in')) return "0";
+            }
+            var links = document.querySelectorAll('a[href*="messages"], a[href*="mail"], .unread');
             for (var i = 0; i < links.length; i++) {
               var txt = (links[i].textContent || '').trim();
               var m = txt.match(/\((\d+)\)/) || txt.match(/\b(\d+)\s*(new|unread)\b/i);
               if (m) return String(parseInt(m[1], 10));
             }
-            var hasSession = !!document.querySelector('a[href*="messages"], a[href*="logout"]');
+            var hasSession = !!document.querySelector('header.logged_in, a[href*="messages"], a[href*="logout"]');
             return hasSession ? "0" : "-1";
           } catch (e) {
             return "-1";

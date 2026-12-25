@@ -77,10 +77,11 @@ class PiAssetCache(context: Context) {
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             val url = chain.request().url.toString()
-            if (response.isSuccessful && isLongLivedImageAsset(url)) {
+            if (response.isSuccessful && isImmutableOrLongLivedAsset(url)) {
+                val maxAge = if (isImmutableVersionedAsset(url)) 31536000 else 86400
                 response.newBuilder()
                     .removeHeader("Pragma")
-                    .header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+                    .header("Cache-Control", "public, max-age=$maxAge, stale-while-revalidate=604800")
                     .build()
             } else {
                 response
@@ -309,16 +310,29 @@ class PiAssetCache(context: Context) {
 
         fun isStaticAssetUrl(url: String): Boolean {
             val path = runCatching { URI(url).path.orEmpty().lowercase() }.getOrDefault("")
-            if (path.contains("/img/") || path.contains("/images/") || path.contains("/assets/")) {
+            if (path.contains("/img/") ||
+                path.contains("/images/") ||
+                path.contains("/assets/") ||
+                path.contains("/static/") ||
+                path.endsWith("/colorize.php")
+            ) {
                 return true
             }
             val ext = path.substringAfterLast('.', "")
             return ext in STATIC_EXTENSIONS
         }
 
+        fun isImmutableVersionedAsset(url: String): Boolean {
+            val lower = url.lowercase()
+            return lower.contains("modified=") || lower.contains("/static/") || lower.contains("/colorize.php")
+        }
+
+        fun isImmutableOrLongLivedAsset(url: String): Boolean =
+            isImmutableVersionedAsset(url) || isLongLivedImageAsset(url)
+
         fun isLongLivedImageAsset(url: String): Boolean {
             val path = runCatching { URI(url).path.orEmpty().lowercase() }.getOrDefault("")
-            if (path.contains("/img/pony") || path.contains("/img/")) return true
+            if (path.contains("/img/pony") || path.contains("/img/breed") || path.contains("/img/")) return true
             val ext = path.substringAfterLast('.', "")
             return ext in IMAGE_EXTENSIONS
         }
@@ -375,42 +389,73 @@ class PiAssetCache(context: Context) {
         """
 
         /**
-         * Passive pointerdown/touchstart listener: during the ~100-150ms finger tap before click,
-         * immediately warms touched pony image assets into RAM cache via PiBoomPreload bridge.
+         * Passive SPA MutationObserver on #src + pointerdown/touchstart listener:
+         * - Whenever PonyIsland swaps new content into #src (Pony Market, Stables, Newborns, Auctions, Back),
+         *   automatically warms visible pony images AND their size=400 full profile portraits into L1 RAM.
+         * - On pointerdown/touchstart on any clickable pony or link, warms assets immediately during the tap.
+         * Strictly read-only static image GETs — never triggers POSTs or game mutations.
          */
         const val INSTALL_TOUCH_PRELOADER_JS: String = """
             (function() {
               if (window.__piBoomPreloadInstalled) return;
               window.__piBoomPreloadInstalled = true;
+              var sent = {};
+              function pushAsset(rawUrl) {
+                if (!rawUrl || !window.PiBoomPreload) return;
+                try {
+                  var u = new URL(rawUrl, location.href);
+                  if (u.hostname.indexOf('ponyisland.net') === -1) return;
+                  var href = u.href;
+                  if (!sent[href]) {
+                    sent[href] = true;
+                    window.PiBoomPreload.onTouchAsset(href);
+                  }
+                  if (u.pathname.indexOf('/img/pony/') !== -1) {
+                    u.searchParams.set('size', '400');
+                    var bigHref = u.href;
+                    if (!sent[bigHref]) {
+                      sent[bigHref] = true;
+                      window.PiBoomPreload.onTouchAsset(bigHref);
+                    }
+                  }
+                } catch (e) {}
+              }
+              function scanVisibleAssets(root) {
+                if (!root || !root.querySelectorAll) return;
+                var imgs = root.querySelectorAll('img[src], img[data-src]');
+                var count = 0;
+                for (var i = 0; i < imgs.length && count < 40; i++) {
+                  var src = imgs[i].currentSrc || imgs[i].getAttribute('src') || imgs[i].getAttribute('data-src');
+                  if (src && (src.indexOf('/img/') !== -1 || src.indexOf('/static/') !== -1)) {
+                    pushAsset(src);
+                    count++;
+                  }
+                }
+              }
+              var scanTimer = null;
+              function scheduleScan() {
+                if (scanTimer) clearTimeout(scanTimer);
+                scanTimer = setTimeout(function() {
+                  scanVisibleAssets(document.getElementById('src') || document.body);
+                }, 120);
+              }
+              var srcEl = document.getElementById('src') || document.getElementById('content') || document.body;
+              if (srcEl && window.MutationObserver) {
+                var obs = new MutationObserver(scheduleScan);
+                obs.observe(srcEl, { childList: true, subtree: true });
+              }
+              window.addEventListener('hashchange', scheduleScan, { passive: true });
+              scheduleScan();
+
               function warmFromTarget(target) {
                 if (!target || !window.PiBoomPreload) return;
                 var img = target.closest ? target.closest('img') : null;
-                if (img) {
-                  var src = img.currentSrc || img.src;
-                  if (src) {
-                    try {
-                      var u = new URL(src, location.href);
-                      window.PiBoomPreload.onTouchAsset(u.href);
-                      if (u.pathname.indexOf('/img/pony/') !== -1) {
-                        u.searchParams.set('size', '400');
-                        window.PiBoomPreload.onTouchAsset(u.href);
-                      }
-                    } catch (e) {}
-                  }
-                }
+                if (img) pushAsset(img.currentSrc || img.src);
                 var link = target.closest ? target.closest('a[href]') : null;
-                if (link && link.href && link.href.indexOf('ponyisland.net') !== -1) {
-                  window.PiBoomPreload.onTouchAsset(link.href);
+                if (link) {
+                  if (link.href) pushAsset(link.href);
                   var nestedImg = link.querySelector('img');
-                  if (nestedImg && nestedImg.src) {
-                    try {
-                      var nu = new URL(nestedImg.src, location.href);
-                      if (nu.pathname.indexOf('/img/pony/') !== -1) {
-                        nu.searchParams.set('size', '400');
-                        window.PiBoomPreload.onTouchAsset(nu.href);
-                      }
-                    } catch (e) {}
-                  }
+                  if (nestedImg) pushAsset(nestedImg.currentSrc || nestedImg.src);
                 }
               }
               document.addEventListener('pointerdown', function(ev) { warmFromTarget(ev.target); }, { passive: true, capture: true });
