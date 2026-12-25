@@ -15,6 +15,12 @@ Open-source native Android companion browser exclusively for **[ponyisland.net](
 - **Secure Multi-Account Credentials:** Main and Sub-Accounts encrypted locally with Android Keystore (`AES-256-GCM`) plus Android Credential Manager integration.
 - **Material Design 3 Theme:** System / Light / Dark Mode, user-selectable theme color (Material You Dynamic Color on Android 12+ and static palettes down to Android 9 / API 28), plus an optional PI dark-background adaptation toggle.
 
+## Install on Android (via GitHub Releases)
+
+1. Open [GitHub Releases](https://github.com/sicdub/p-i-boom/releases/latest) on your Android phone (Android 9 / API 28+).
+2. Tap **`PI-BOOM-latest.apk`** (or the versioned `.apk` asset) to download it.
+3. Open the downloaded file and allow *"Install unknown apps"* for your browser once when prompted.
+
 ## Requirements & Build
 
 - **Min SDK:** Android 9 (API 28)
@@ -24,6 +30,8 @@ Open-source native Android companion browser exclusively for **[ponyisland.net](
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 ```
+
+Every push to `main` automatically runs unit tests, builds the APK via GitHub Actions, and publishes it to the `latest` GitHub Release. Pushing a version tag (e.g. `v0.1.0`) publishes a permanent versioned release.
 
 ## License
 
