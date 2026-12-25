@@ -83,6 +83,7 @@ fun SettingsScreen(
     onResetHome: () -> Unit,
     onOpenBookmarkletManager: () -> Unit,
     onOpenBookmarkletImport: () -> Unit,
+    onSetShowBookmarkletLabels: (Boolean) -> Unit,
     onOpenQuicklinksManager: () -> Unit,
     onOpenCredentialsManager: () -> Unit,
     onToggleDmNotifications: (Boolean) -> Unit,
@@ -248,6 +249,27 @@ fun SettingsScreen(
                             trailingContent = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
                             modifier = Modifier.clickable(onClick = onOpenBookmarkletImport)
                         )
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Bookmarklet-Namen anzeigen", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Aus = kompakte reine Symbole unten & in der linken Seitenleiste.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = settings.showBookmarkletLabels,
+                                onCheckedChange = onSetShowBookmarkletLabels
+                            )
+                        }
                     }
                 }
             }

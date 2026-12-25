@@ -21,23 +21,34 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,9 +72,14 @@ fun BookmarkletManagerScreen(
     onEditBookmarklet: (Bookmarklet) -> Unit,
     onDeleteBookmarklet: (String) -> Unit,
     onMoveWithinPlacement: (String, Int) -> Unit,
-    onSwapPlacement: (Bookmarklet) -> Unit
+    onSwapPlacement: (Bookmarklet) -> Unit,
+    onExportBackupJson: () -> String,
+    onImportBackupJson: (String) -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy", Locale.GERMANY) }
+    val clipboard = LocalClipboardManager.current
+    var importDialogOpen by remember { mutableStateOf(false) }
+    var importJsonText by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -126,8 +142,89 @@ fun BookmarkletManagerScreen(
                 )
             }
 
+            item {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Backup & Teilen (JSON)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Sichere alle Bookmarklets (inkl. Icons, Farben & Reihenfolge) in die Zwischenablage, z. B. für einen Gerätewechsel oder zum Teilen über Discord.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(onExportBackupJson()))
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    importJsonText = clipboard.getText()?.text.orEmpty()
+                                    importDialogOpen = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Import")
+                            }
+                        }
+                    }
+                }
+            }
+
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    if (importDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { importDialogOpen = false },
+            title = { Text("Bookmarklet-Backup importieren") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Füge ein exportiertes PI-BOOM-Backup (JSON) ein. Vorhandene Bookmarklets bleiben erhalten (Duplikate werden übersprungen).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = importJsonText,
+                        onValueChange = { importJsonText = it },
+                        minLines = 4,
+                        maxLines = 7,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = importJsonText.isNotBlank(),
+                    onClick = {
+                        onImportBackupJson(importJsonText)
+                        importDialogOpen = false
+                    }
+                ) {
+                    Text("Importieren")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { importDialogOpen = false }) { Text("Abbrechen") }
+            }
+        )
     }
 }
 
@@ -172,9 +269,9 @@ private fun PlacementSectionCard(
                 )
             } else {
                 items.forEachIndexed { idx, bm ->
-                    val badgeSpec = BookmarkletIconCatalog.colorFor(bm.colorKey)
-                    val badgeBg = if (isDarkTheme) badgeSpec.darkContainer else badgeSpec.lightContainer
-                    val badgeFg = if (isDarkTheme) badgeSpec.darkContent else badgeSpec.lightContent
+                    val resolved = BookmarkletIconCatalog.resolveBadgeColors(bm, isDarkTheme)
+                    val badgeBg = resolved.container
+                    val badgeFg = resolved.content
 
                     Row(
                         modifier = Modifier

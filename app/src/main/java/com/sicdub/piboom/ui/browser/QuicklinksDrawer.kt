@@ -83,7 +83,7 @@ fun QuicklinksEdgeSwipeHandle(
         shadowElevation = 2.dp,
         modifier = modifier
             .width(20.dp)
-            .height(64.dp)
+            .height(56.dp)
             .onGloballyPositioned { coords ->
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val b = coords.boundsInWindow()

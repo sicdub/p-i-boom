@@ -1,10 +1,7 @@
 package com.sicdub.piboom.ui.bookmarklets
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,31 +9,34 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -58,12 +57,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Full-screen Material 3 Bookmarklet Editor / Importer.
+ * Replaces swipe-to-dismiss ModalBottomSheet so scrolling or dragging on the Color Wheel
+ * NEVER accidentally dismisses or clears user inputs, and closing with unsaved edits asks first.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun BookmarkletImporterSheet(
+fun BookmarkletImporterScreen(
     bottomBarCount: Int,
     initialPlacement: BookmarkletPlacement,
     editingBookmarklet: Bookmarklet?,
+    showBookmarkletLabels: Boolean,
     isDarkTheme: Boolean,
     onDismiss: () -> Unit,
     onSave: (
@@ -73,20 +78,29 @@ fun BookmarkletImporterSheet(
         iconKey: String,
         customBadgeText: String,
         colorKey: String,
+        customColorHex: String?,
         placement: BookmarkletPlacement
     ) -> Unit,
     onDelete: ((String) -> Unit)? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
 
-    var name by remember(editingBookmarklet) { mutableStateOf(editingBookmarklet?.name.orEmpty()) }
-    var rawCode by remember(editingBookmarklet) { mutableStateOf(editingBookmarklet?.code.orEmpty()) }
-    var iconKey by remember(editingBookmarklet) { mutableStateOf(editingBookmarklet?.iconKey ?: "star") }
-    var customBadgeText by remember(editingBookmarklet) {
-        mutableStateOf(editingBookmarklet?.customBadgeText.orEmpty())
+    val initialName = editingBookmarklet?.name.orEmpty()
+    val initialCode = editingBookmarklet?.code.orEmpty()
+    val initialIcon = editingBookmarklet?.iconKey ?: "star"
+    val initialBadge = editingBookmarklet?.customBadgeText.orEmpty()
+    val initialColorKey = editingBookmarklet?.colorKey ?: "rainbow_blue"
+    val initialColor = remember(editingBookmarklet) {
+        BookmarkletIconCatalog.resolveBaseColor(initialColorKey, editingBookmarklet?.customColorHex)
     }
-    var colorKey by remember(editingBookmarklet) { mutableStateOf(editingBookmarklet?.colorKey ?: "blue") }
+    val initialColorHex = remember(initialColor) { BookmarkletIconCatalog.toHexString(initialColor) }
+
+    var name by remember(editingBookmarklet) { mutableStateOf(initialName) }
+    var rawCode by remember(editingBookmarklet) { mutableStateOf(initialCode) }
+    var iconKey by remember(editingBookmarklet) { mutableStateOf(initialIcon) }
+    var customBadgeText by remember(editingBookmarklet) { mutableStateOf(initialBadge) }
+    var colorKey by remember(editingBookmarklet) { mutableStateOf(initialColorKey) }
+    var selectedColor by remember(editingBookmarklet) { mutableStateOf(initialColor) }
     var selectedPlacement by remember(editingBookmarklet, initialPlacement) {
         val defaultPlace = editingBookmarklet?.placement ?: initialPlacement
         mutableStateOf(
@@ -101,6 +115,24 @@ fun BookmarkletImporterSheet(
             }
         )
     }
+    var confirmDiscardOpen by remember { mutableStateOf(false) }
+
+    val selectedColorHex = BookmarkletIconCatalog.toHexString(selectedColor)
+    val hasUnsavedChanges = name != initialName ||
+        rawCode != initialCode ||
+        iconKey != initialIcon ||
+        customBadgeText != initialBadge ||
+        selectedColorHex != initialColorHex
+
+    fun requestClose() {
+        if (hasUnsavedChanges && (name.isNotBlank() || rawCode.isNotBlank())) {
+            confirmDiscardOpen = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    BackHandler { requestClose() }
 
     val parsed = remember(rawCode) { BookmarkletParser.parse(rawCode) }
     val canSave = name.isNotBlank() && parsed.cleanedCode.isNotBlank()
@@ -114,21 +146,55 @@ fun BookmarkletImporterSheet(
         iconKey = iconKey,
         customBadgeText = customBadgeText.trim().take(2),
         colorKey = colorKey,
+        customColorHex = selectedColorHex,
         placement = selectedPlacement
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(if (editingBookmarklet == null) "Bookmarklet importieren" else "Bookmarklet bearbeiten")
+                },
+                navigationIcon = {
+                    IconButton(onClick = { requestClose() }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Schließen")
+                    }
+                },
+                actions = {
+                    TextButton(
+                        enabled = canSave,
+                        onClick = {
+                            onSave(
+                                editingBookmarklet?.id,
+                                name,
+                                rawCode,
+                                iconKey,
+                                customBadgeText,
+                                colorKey,
+                                selectedColorHex,
+                                selectedPlacement
+                            )
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Speichern")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Live Button Preview + Saved Date
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,8 +202,8 @@ fun BookmarkletImporterSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (editingBookmarklet == null) "Bookmarklet importieren" else "Bookmarklet bearbeiten",
-                        style = MaterialTheme.typography.titleMedium
+                        text = "Live-Vorschau",
+                        style = MaterialTheme.typography.titleSmall
                     )
                     val dateText = if (editingBookmarklet != null) {
                         "Gespeichert: ${dateFormatter.format(Date(editingBookmarklet.savedAtMillis))}"
@@ -151,11 +217,12 @@ fun BookmarkletImporterSheet(
                     )
                 }
 
-                Box(modifier = Modifier.width(78.dp)) {
+                Box(modifier = Modifier.width(74.dp)) {
                     BookmarkletSlotCard(
                         bookmarklet = previewItem,
                         isHighlighted = false,
-                        isDarkTheme = isDarkTheme
+                        isDarkTheme = isDarkTheme,
+                        showLabel = showBookmarkletLabels
                     )
                 }
             }
@@ -163,11 +230,12 @@ fun BookmarkletImporterSheet(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Name (z. B. Mass Quest, Adult View)") },
+                label = { Text("Name (z. B. Adult Buy, Mass Quest)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Code field + Clipboard Paste
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -201,7 +269,7 @@ fun BookmarkletImporterSheet(
                     placeholder = { Text("javascript:(function(){ ... })();") },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     minLines = 3,
-                    maxLines = 6,
+                    maxLines = 7,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -216,7 +284,7 @@ fun BookmarkletImporterSheet(
                         }
                         parsed.wasUrlDecoded -> {
                             Text(
-                                text = "URL-codierter Code erkannt — wird automatisch bereinigt.",
+                                text = "URL-codierter Code erkannt — wird automatisch sauber dekodiert.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -232,12 +300,9 @@ fun BookmarkletImporterSheet(
                 }
             }
 
-            // Placement selector (Bottom Quick-Access vs. Left Sidebar)
+            // Placement selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Position",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text(text = "Position", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val bottomFull = bottomBarCount >= PersistedAppState.MAX_BOTTOM_BAR_BOOKMARKLETS &&
                         editingBookmarklet?.placement != BookmarkletPlacement.BOTTOM_BAR
@@ -255,53 +320,18 @@ fun BookmarkletImporterSheet(
                         label = { Text("Seitenleiste (links)") }
                     )
                 }
-                Text(
-                    text = "Tipp: Halte ein Bookmarklet 1 Sekunde gedrückt, um es später frei zwischen unten & Seitenleiste zu ziehen.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
-            // Color picker
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "Farbe", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    BookmarkletIconCatalog.badgeColors.forEach { spec ->
-                        val selected = colorKey == spec.key
-                        val fill = if (isDarkTheme) spec.darkContainer else spec.lightContainer
-                        val fg = if (isDarkTheme) spec.darkContent else spec.lightContent
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(fill)
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) fg else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape
-                                )
-                                .clickable { colorKey = spec.key },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = spec.label,
-                                    tint = fg,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
+            // Full Photoshop-style Color Picker (Rainbow, Pastel Rainbow, HSV Wheel, RGB)
+            BookmarkletColorPickerSection(
+                selectedColor = selectedColor,
+                onColorSelected = { color, key ->
+                    selectedColor = color
+                    colorKey = key ?: "custom"
                 }
-            }
+            )
 
-            // Curated Icon Picker + optional Emoji / short badge
+            // Icon Picker + optional Emoji / 1-2 chars
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text = "Symbol auswählen", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
@@ -363,7 +393,7 @@ fun BookmarkletImporterSheet(
                 OutlinedTextField(
                     value = customBadgeText,
                     onValueChange = { customBadgeText = it.take(2) },
-                    label = { Text("Optional: eigenes Emoji oder 1–2 Buchstaben (z. B. Q1)") },
+                    label = { Text("Optional: eigenes Emoji oder 1–2 Zeichen (z. B. 🐴 oder Q1)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -374,7 +404,7 @@ fun BookmarkletImporterSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -396,7 +426,7 @@ fun BookmarkletImporterSheet(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Abbrechen") }
+                TextButton(onClick = { requestClose() }) { Text("Abbrechen") }
                 Button(
                     enabled = canSave,
                     onClick = {
@@ -407,6 +437,7 @@ fun BookmarkletImporterSheet(
                             iconKey,
                             customBadgeText,
                             colorKey,
+                            selectedColorHex,
                             selectedPlacement
                         )
                         onDismiss()
@@ -416,5 +447,28 @@ fun BookmarkletImporterSheet(
                 }
             }
         }
+    }
+
+    if (confirmDiscardOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscardOpen = false },
+            title = { Text("Änderungen verwerfen?") },
+            text = { Text("Du hast bereits Text oder Einstellungen eingegeben. Wirklich schließen ohne zu speichern?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscardOpen = false
+                        onDismiss()
+                    }
+                ) {
+                    Text("Verwerfen", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscardOpen = false }) {
+                    Text("Weiter bearbeiten")
+                }
+            }
+        )
     }
 }

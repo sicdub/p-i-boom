@@ -25,7 +25,7 @@ import com.sicdub.piboom.data.CredentialSyncResult
 import com.sicdub.piboom.model.Bookmarklet
 import com.sicdub.piboom.model.BookmarkletPlacement
 import com.sicdub.piboom.notifications.DmNotificationManager
-import com.sicdub.piboom.ui.bookmarklets.BookmarkletImporterSheet
+import com.sicdub.piboom.ui.bookmarklets.BookmarkletImporterScreen
 import com.sicdub.piboom.ui.bookmarklets.BookmarkletManagerScreen
 import com.sicdub.piboom.ui.browser.PiBrowserScreen
 import com.sicdub.piboom.ui.settings.CredentialsScreen
@@ -255,6 +255,7 @@ fun PiBoomRoot(
                             importerInitialPlacement = BookmarkletPlacement.BOTTOM_BAR
                             importerSheetOpen = true
                         },
+                        onSetShowBookmarkletLabels = { appRepository.setShowBookmarkletLabels(it) },
                         onOpenQuicklinksManager = { currentScreen = AppScreen.QUICKLINKS_MANAGER },
                         onOpenCredentialsManager = { currentScreen = AppScreen.CREDENTIALS },
                         onToggleDmNotifications = { enable ->
@@ -337,6 +338,28 @@ fun PiBoomRoot(
                                 0
                             }
                             appRepository.moveBookmarklet(bm.id, target, targetIdx)
+                        },
+                        onExportBackupJson = {
+                            val exported = appRepository.exportBookmarkletsJson()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Bookmarklet-Backup in Zwischenablage kopiert.")
+                            }
+                            exported
+                        },
+                        onImportBackupJson = { raw ->
+                            appRepository.importBookmarkletsJson(raw)
+                                .onSuccess { added ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("$added Bookmarklet(s) aus Backup importiert.")
+                                    }
+                                }
+                                .onFailure { err ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Backup ungültig: ${err.localizedMessage ?: "JSON prüfen"}"
+                                        )
+                                    }
+                                }
                         }
                     )
                 }
@@ -426,16 +449,17 @@ fun PiBoomRoot(
         }
 
         if (importerSheetOpen) {
-            BookmarkletImporterSheet(
+            BookmarkletImporterScreen(
                 bottomBarCount = appState.bottomBarBookmarklets.size,
                 initialPlacement = importerInitialPlacement,
                 editingBookmarklet = editingBookmarklet,
+                showBookmarkletLabels = appState.settings.showBookmarkletLabels,
                 isDarkTheme = isDark,
                 onDismiss = {
                     importerSheetOpen = false
                     editingBookmarklet = null
                 },
-                onSave = { existingId, name, rawCode, iconKey, customBadge, colorKey, placement ->
+                onSave = { existingId, name, rawCode, iconKey, customBadge, colorKey, customColorHex, placement ->
                     appRepository.addOrUpdateBookmarklet(
                         existingId = existingId,
                         name = name,
@@ -443,6 +467,7 @@ fun PiBoomRoot(
                         iconKey = iconKey,
                         customBadgeText = customBadge,
                         colorKey = colorKey,
+                        customColorHex = customColorHex,
                         placement = placement
                     )
                     scope.launch {

@@ -395,6 +395,7 @@ fun PiBrowserScreen(
                 BookmarkletDock(
                     bookmarklets = bottomBookmarklets,
                     lastExecutedId = lastExecutedBookmarkletId,
+                    showLabels = appState.settings.showBookmarkletLabels,
                     isDarkTheme = isDarkTheme,
                     dragState = dragState,
                     onRunBookmarklet = { runBookmarklet(it) },
@@ -579,12 +580,13 @@ fun PiBrowserScreen(
                     }
                 }
 
-                // Subtle small triangle handle on left edge (never overlaps bottom bar)
+                // Subtle left-edge triangle handle aligned symmetrically near bottom (out of center)
                 if (!leftSidebarOpen) {
                     LeftBookmarkletTriangleHandle(
                         onOpen = { leftSidebarOpen = true },
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
+                            .align(Alignment.BottomStart)
+                            .padding(bottom = 22.dp)
                     )
                 }
 
@@ -593,6 +595,7 @@ fun PiBrowserScreen(
                     visible = leftSidebarOpen,
                     bookmarklets = sidebarBookmarklets,
                     lastExecutedId = lastExecutedBookmarkletId,
+                    showLabels = appState.settings.showBookmarkletLabels,
                     isDarkTheme = isDarkTheme,
                     dragState = dragState,
                     onDismiss = { leftSidebarOpen = false },
@@ -603,12 +606,12 @@ fun PiBrowserScreen(
                     onDropBookmarklet = ::handleDropBookmarklet
                 )
 
-                // Right-edge Quicklinks swipe handle
+                // Right-edge Quicklinks swipe handle aligned at the exact same bottom height
                 QuicklinksEdgeSwipeHandle(
                     onOpen = { quicklinksOpen = true },
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(bottom = 72.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 22.dp)
                 )
 
                 // Non-blocking Chrome-style Save-Login banner when user logs in via PI web UI
@@ -729,7 +732,8 @@ fun PiBrowserScreen(
                     bookmarklet = dragged,
                     isHighlighted = true,
                     isDarkTheme = isDarkTheme,
-                    compact = false
+                    compact = false,
+                    showLabel = appState.settings.showBookmarkletLabels
                 )
             }
         }

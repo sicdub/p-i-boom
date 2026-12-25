@@ -82,8 +82,8 @@ fun LeftBookmarkletTriangleHandle(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp,
         modifier = modifier
-            .width(18.dp)
-            .height(54.dp)
+            .width(20.dp)
+            .height(56.dp)
             .onGloballyPositioned { coords ->
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val b = coords.boundsInWindow()
@@ -130,6 +130,7 @@ fun LeftBookmarkletSidebarOverlay(
     visible: Boolean,
     bookmarklets: List<Bookmarklet>,
     lastExecutedId: String?,
+    showLabels: Boolean,
     isDarkTheme: Boolean,
     dragState: BookmarkletDragState,
     onDismiss: () -> Unit,
@@ -284,6 +285,7 @@ fun LeftBookmarkletSidebarOverlay(
                                     isHighlighted = item.id == lastExecutedId,
                                     isDarkTheme = isDarkTheme,
                                     compact = true,
+                                    showLabel = showLabels,
                                     modifier = Modifier
                                         .alpha(if (isBeingDragged) 0.25f else 1f)
                                         .bookmarkletWiggle(

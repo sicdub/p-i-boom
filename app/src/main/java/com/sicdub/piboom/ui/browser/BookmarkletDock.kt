@@ -61,6 +61,7 @@ import com.sicdub.piboom.ui.icons.BookmarkletIconCatalog
 fun BookmarkletDock(
     bookmarklets: List<Bookmarklet>,
     lastExecutedId: String?,
+    showLabels: Boolean,
     isDarkTheme: Boolean,
     dragState: BookmarkletDragState,
     onRunBookmarklet: (Bookmarklet) -> Unit,
@@ -205,6 +206,7 @@ fun BookmarkletDock(
                             isHighlighted = item.id == lastExecutedId,
                             isDarkTheme = isDarkTheme,
                             compact = squished,
+                            showLabel = showLabels,
                             modifier = Modifier
                                 .weight(1f)
                                 .alpha(if (isBeingDragged) 0.25f else 1f)
@@ -265,11 +267,12 @@ fun BookmarkletSlotCard(
     isHighlighted: Boolean,
     isDarkTheme: Boolean,
     compact: Boolean = false,
+    showLabel: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val badgeSpec = BookmarkletIconCatalog.colorFor(bookmarklet.colorKey)
-    val badgeBg = if (isDarkTheme) badgeSpec.darkContainer else badgeSpec.lightContainer
-    val badgeFg = if (isDarkTheme) badgeSpec.darkContent else badgeSpec.lightContent
+    val resolvedColors = BookmarkletIconCatalog.resolveBadgeColors(bookmarklet, isDarkTheme)
+    val badgeBg = resolvedColors.container
+    val badgeFg = resolvedColors.content
 
     val borderColor by animateColorAsState(
         targetValue = if (isHighlighted) {
@@ -291,12 +294,25 @@ fun BookmarkletSlotCard(
     )
 
     val shape = RoundedCornerShape(if (compact) 9.dp else 12.dp)
+    val badgeSize = when {
+        !showLabel && compact -> 32.dp
+        !showLabel -> 38.dp
+        compact -> 26.dp
+        else -> 30.dp
+    }
+    val iconSize = when {
+        !showLabel && compact -> 19.dp
+        !showLabel -> 22.dp
+        compact -> 16.dp
+        else -> 18.dp
+    }
+
     Surface(
         shape = shape,
         color = surfaceBg,
         border = BorderStroke(if (isHighlighted) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
-            .height(58.dp)
+            .height(if (showLabel) 58.dp else 54.dp)
             .clip(shape)
             .semantics {
                 contentDescription = "Bookmarklet ${bookmarklet.name}"
@@ -311,17 +327,17 @@ fun BookmarkletSlotCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(if (compact) 26.dp else 30.dp)
-                    .clip(RoundedCornerShape(if (compact) 7.dp else 8.dp))
+                    .size(badgeSize)
+                    .clip(RoundedCornerShape(if (compact) 8.dp else 10.dp))
                     .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
                 if (bookmarklet.customBadgeText.isNotBlank()) {
                     Text(
                         text = bookmarklet.customBadgeText,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (compact) 10.sp else 12.sp
+                            fontSize = if (!showLabel) 14.sp else if (compact) 10.sp else 12.sp
                         ),
                         color = badgeFg,
                         maxLines = 1
@@ -331,22 +347,24 @@ fun BookmarkletSlotCard(
                         imageVector = BookmarkletIconCatalog.iconFor(bookmarklet.iconKey),
                         contentDescription = null,
                         tint = badgeFg,
-                        modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+                        modifier = Modifier.size(iconSize)
                     )
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = bookmarklet.name,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (compact) 9.sp else 10.5.sp,
-                    lineHeight = if (compact) 11.sp else 13.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            if (showLabel) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = bookmarklet.name,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (compact) 9.sp else 10.5.sp,
+                        lineHeight = if (compact) 11.sp else 13.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

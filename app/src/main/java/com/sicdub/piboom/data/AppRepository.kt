@@ -3,6 +3,7 @@ package com.sicdub.piboom.data
 import android.content.Context
 import com.sicdub.piboom.model.AppSettings
 import com.sicdub.piboom.model.Bookmarklet
+import com.sicdub.piboom.model.BookmarkletBackupBundle
 import com.sicdub.piboom.model.BookmarkletPlacement
 import com.sicdub.piboom.model.PersistedAppState
 import com.sicdub.piboom.model.Quicklink
@@ -37,10 +38,6 @@ class AppRepository(context: Context) {
         }.getOrElse { PersistedAppState() }
     }
 
-    /**
-     * Upgrades placeholder v0.1.0 default quicklinks to verified live ponyisland.net routes
-     * while preserving any custom user-added quicklinks.
-     */
     private fun migrateLegacyQuicklinks(state: PersistedAppState): PersistedAppState {
         val legacyDefaultIds = setOf("ql-home", "ql-stable", "ql-quests", "ql-forum", "ql-mail", "ql-market")
         val currentIds = state.quicklinks.map { it.id }.toSet()
@@ -58,7 +55,6 @@ class AppRepository(context: Context) {
         }
         val safeInterval = state.settings.dmCheckIntervalMinutes.coerceIn(15, 120)
 
-        // Ensure bottom bar holds at most MAX_BOTTOM_BAR_BOOKMARKLETS; overflow gracefully moves to sidebar
         val rawBottom = state.bookmarklets
             .filter { it.placement == BookmarkletPlacement.BOTTOM_BAR }
             .sortedBy { it.order }
@@ -113,6 +109,10 @@ class AppRepository(context: Context) {
         it.copy(settings = it.settings.copy(prefetchEnabled = enabled))
     }
 
+    fun setShowBookmarkletLabels(show: Boolean) = update {
+        it.copy(settings = it.settings.copy(showBookmarkletLabels = show))
+    }
+
     fun setDmNotificationsEnabled(enabled: Boolean) = update {
         it.copy(settings = it.settings.copy(dmNotificationsEnabled = enabled))
     }
@@ -139,7 +139,7 @@ class AppRepository(context: Context) {
         it.copy(settings = it.settings.copy(activeAccountId = accountId))
     }
 
-    // --- Bookmarklets (Bottom Quick-Access up to 8 + Left Scrollable Sidebar) ---
+    // --- Bookmarklets ---
 
     fun addOrUpdateBookmarklet(
         existingId: String? = null,
@@ -148,6 +148,7 @@ class AppRepository(context: Context) {
         iconKey: String,
         customBadgeText: String,
         colorKey: String,
+        customColorHex: String?,
         placement: BookmarkletPlacement
     ): Bookmarklet {
         val cleanedCode = BookmarkletParser.parse(rawCode).cleanedCode
@@ -178,6 +179,7 @@ class AppRepository(context: Context) {
             iconKey = iconKey,
             customBadgeText = customBadgeText.trim().take(2),
             colorKey = colorKey,
+            customColorHex = customColorHex,
             placement = effectivePlacement,
             order = targetOrder
         )
@@ -193,10 +195,6 @@ class AppRepository(context: Context) {
         s.copy(bookmarklets = s.bookmarklets.filterNot { it.id == bookmarkletId })
     }
 
-    /**
-     * Moves a bookmarklet to a target placement and index.
-     * If moved into a full 8-item bottom bar, the last bottom-bar item gracefully shifts into the sidebar.
-     */
     fun moveBookmarklet(
         bookmarkletId: String,
         targetPlacement: BookmarkletPlacement,
@@ -238,6 +236,46 @@ class AppRepository(context: Context) {
         val target = idx + delta
         if (idx < 0 || target !in list.indices) return
         moveBookmarklet(bookmarkletId, current.placement, target)
+    }
+
+    // --- Bookmarklet Backup Export / Import ---
+
+    fun exportBookmarkletsJson(): String {
+        val bundle = BookmarkletBackupBundle(
+            version = 1,
+            exportedAtMillis = System.currentTimeMillis(),
+            bookmarklets = _state.value.bookmarklets
+        )
+        return json.encodeToString(bundle)
+    }
+
+    /**
+     * Imports a JSON backup bundle (or raw list of Bookmarklets), merging cleanly without duplicating
+     * entries that already have the same name + code. Returns count of newly imported bookmarklets.
+     */
+    fun importBookmarkletsJson(rawJson: String): Result<Int> = runCatching {
+        val trimmed = rawJson.trim()
+        val incoming: List<Bookmarklet> = runCatching {
+            json.decodeFromString<BookmarkletBackupBundle>(trimmed).bookmarklets
+        }.getOrElse {
+            json.decodeFromString<List<Bookmarklet>>(trimmed)
+        }
+        require(incoming.isNotEmpty()) { "Backup enthält keine Bookmarklets." }
+
+        var addedCount = 0
+        update { s ->
+            val existingKeys = s.bookmarklets.map { "${it.name.lowercase()}::${it.code}" }.toMutableSet()
+            val merged = s.bookmarklets.toMutableList()
+            for (bm in incoming) {
+                val key = "${bm.name.lowercase()}::${bm.code}"
+                if (existingKeys.add(key)) {
+                    merged.add(bm.copy(id = UUID.randomUUID().toString()))
+                    addedCount++
+                }
+            }
+            s.copy(bookmarklets = merged)
+        }
+        addedCount
     }
 
     // --- Quicklinks ---

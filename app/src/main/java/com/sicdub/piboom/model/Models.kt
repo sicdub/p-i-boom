@@ -34,9 +34,17 @@ data class Bookmarklet(
     val savedAtMillis: Long = System.currentTimeMillis(),
     val iconKey: String = "bolt",
     val customBadgeText: String = "",
-    val colorKey: String = "blue",
+    val colorKey: String = "rainbow_blue",
+    val customColorHex: String? = null,
     val placement: BookmarkletPlacement = BookmarkletPlacement.BOTTOM_BAR,
     val order: Int = 0
+)
+
+@Serializable
+data class BookmarkletBackupBundle(
+    val version: Int = 1,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val bookmarklets: List<Bookmarklet> = emptyList()
 )
 
 @Serializable
@@ -67,7 +75,8 @@ data class AppSettings(
     val activeAccountId: String? = null,
     val dmNotificationsEnabled: Boolean = false,
     val dmCheckIntervalMinutes: Int = 30,
-    val lastNotifiedUnreadCount: Int = 0
+    val lastNotifiedUnreadCount: Int = 0,
+    val showBookmarkletLabels: Boolean = false
 ) {
     companion object {
         const val DEFAULT_PI_HOME = "https://ponyisland.net/"
@@ -100,7 +109,8 @@ data class PersistedAppState(
                 name = "Reload",
                 code = "location.reload();",
                 iconKey = "bolt",
-                colorKey = "blue",
+                colorKey = "rainbow_blue",
+                customColorHex = "#2563EB",
                 placement = BookmarkletPlacement.BOTTOM_BAR,
                 order = 0
             )
