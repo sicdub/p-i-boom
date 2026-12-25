@@ -5,6 +5,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val computedVersionCode: Int =
+    (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+        ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        ?: 1
+
+val releaseKeystorePath: String? = System.getenv("PIBOOM_KEYSTORE_PATH")
+val releaseKeystorePassword: String? = System.getenv("PIBOOM_KEYSTORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("PIBOOM_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("PIBOOM_KEY_PASSWORD")
+val hasReleaseSigning: Boolean =
+    !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.sicdub.piboom"
     compileSdk = 35
@@ -13,8 +28,8 @@ android {
         applicationId = "com.sicdub.piboom"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = computedVersionCode
+        versionName = "0.1.$computedVersionCode"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,10 +37,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

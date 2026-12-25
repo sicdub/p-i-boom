@@ -1,5 +1,5 @@
-# Keep Kotlinx Serialization models
--keepattributes *Annotation*, InnerClasses
+# Keep Kotlinx Serialization models & enums
+-keepattributes *Annotation*, InnerClasses, Signature
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -7,10 +7,15 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.sicdub.piboom.model.**$$serializer { *; }
--keepclassmembers class com.sicdub.piboom.model.** {
-    *** Companion;
+-keep,includedescriptorclasses class com.sicdub.piboom.model.** { *; }
+
+# Keep WebView @JavascriptInterface bridges
+-keepattributes JavascriptInterface
+-keepclassmembers class com.sicdub.piboom.web.** {
+    @android.webkit.JavascriptInterface <methods>;
 }
--keepclasseswithmembers class com.sicdub.piboom.model.** {
-    kotlinx.serialization.KSerializer serializer(...);
+
+# Keep WorkManager Workers instantiated via reflection
+-keep class com.sicdub.piboom.notifications.** extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

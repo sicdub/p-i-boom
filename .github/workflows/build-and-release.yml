@@ -33,17 +33,46 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Decode release keystore (when GitHub Secrets are configured)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.PIBOOM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/piboom-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$RUNNER_TEMP/piboom-release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed Release APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          PIBOOM_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          PIBOOM_KEYSTORE_PASSWORD: ${{ secrets.PIBOOM_KEYSTORE_PASSWORD }}
+          PIBOOM_KEY_ALIAS: ${{ secrets.PIBOOM_KEY_ALIAS }}
+          PIBOOM_KEY_PASSWORD: ${{ secrets.PIBOOM_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -PappVersionCode=${{ github.run_number }} --no-daemon
+
+      - name: Build Debug APK (fallback when signing secrets are not yet configured)
+        if: steps.signing.outputs.signed != 'true'
+        run: ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} --no-daemon
 
       - name: Prepare APK asset
         run: |
           mkdir -p dist
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          else
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
-            cp app/build/outputs/apk/debug/app-debug.apk "dist/PI-BOOM-${TAG_NAME}.apk"
+            cp "$SRC_APK" "dist/PI-BOOM-${TAG_NAME}.apk"
           else
-            cp app/build/outputs/apk/debug/app-debug.apk "dist/PI-BOOM-latest.apk"
+            cp "$SRC_APK" "dist/PI-BOOM-latest.apk"
           fi
 
       - name: Upload APK as workflow artifact
@@ -53,19 +82,20 @@ jobs:
           path: dist/*.apk
           retention-days: 30
 
-      - name: Publish rolling latest release on main push
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish rolling latest release on main push or manual dispatch
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "PI-BOOM Latest Build"
+          name: "PI-BOOM Latest Build (#${{ github.run_number }})"
           body: |
-            Automatisch gebauter APK-Snapshot aus Branch `main` (Commit `${{ github.sha }}`).
+            Automatisch gebauter APK-Build #${{ github.run_number }} aus Branch `main` (Commit `${{ github.sha }}`).
+            Signiert als Release-APK: **${{ steps.signing.outputs.signed }}**
 
-            ### Installation auf Android (Android 9+)
+            ### Installation & Update auf Android (Android 9+)
             1. Lade `PI-BOOM-latest.apk` unten unter **Assets** herunter.
-            2. Tippe auf die Datei und erlaube ggf. einmalig *„Unbekannte Apps installieren“*.
-            3. *(Hinweis: Da jeder GitHub-Debug-Build einen temporären Debug-Key nutzt, muss eine ältere Debug-Version vor dem Update ggf. kurz deinstalliert werden — bis wir einen festen Signing-Key hinterlegen.)*
+            2. Tippe auf die Datei und tippe auf **Installieren / Aktualisieren**.
+            3. Alle Bookmarklets, Accounts & Einstellungen bleiben bei signierten Updates erhalten!
           prerelease: true
           make_latest: true
           files: dist/PI-BOOM-latest.apk

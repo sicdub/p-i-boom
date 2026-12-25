@@ -17,6 +17,7 @@
 *.jks
 *.keystore
 !debug.keystore
+/keystore/
 local.properties
 
 # OS / Editors
