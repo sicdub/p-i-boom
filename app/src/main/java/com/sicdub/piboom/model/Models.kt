@@ -105,14 +105,161 @@ data class PersistedAppState(
 
         fun defaultBookmarklets(): List<Bookmarklet> = listOf(
             Bookmarklet(
-                id = "bm-starter-reload",
-                name = "Reload",
-                code = "location.reload();",
-                iconKey = "bolt",
+                id = "bm-default-cs",
+                name = "CS",
+                code = """function click_ok(button_container_selector,text_match,additional_functionality){$(button_container_selector+" button:contains('"+text_match+"')").trigger("click"); setTimeout(function() { if ( additional_functionality instanceof Function){additional_functionality()}$(".ui-dialog-buttonpane button").each(function(i,e){ if (e.innerHTML=="Ok"){ $(e).click() }})}, 200)} function click_through_dialogs(button_container_selector, text_match_array, additional_functionality,array_index){if(array_index==undefined){array_index=0} click_ok( button_container_selector, text_match_array[array_index], additional_functionality);if(array_index<(text_match_array.length-1)){setTimeout(function(){click_through_dialogs(button_container_selector,text_match_array,additional_functionality,(array_index+1))},5000)}}click_through_dialogs("#main_content form .actions .ui-fieldset-body",["Schedule"]);""",
+                iconKey = "schedule",
+                customBadgeText = "CS",
                 colorKey = "rainbow_blue",
                 customColorHex = "#2563EB",
                 placement = BookmarkletPlacement.BOTTOM_BAR,
                 order = 0
+            ),
+            Bookmarklet(
+                id = "bm-default-su",
+                name = "SU",
+                code = """(function(){var options = document.getElementsByTagName('option');for(var i = 0; i < options.length; i++) options[i].selected = true;var signup=document.getElementById('signup');signup=signup.getElementsByTagName('button');signup[1].onclick();})();""",
+                iconKey = "checklist",
+                customBadgeText = "SU",
+                colorKey = "rainbow_lime",
+                customColorHex = "#16A34A",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 1
+            ),
+            Bookmarklet(
+                id = "bm-default-vf",
+                name = "VF",
+                code = """function click_ok(button_container_selector,text_match,additional_functionality){$(button_container_selector+" button:contains('"+text_match+"')").trigger("click"); setTimeout(function() { if ( additional_functionality instanceof Function){additional_functionality()}$(".ui-dialog-buttonpane button").each(function(i,e){ if (e.innerHTML=="Ok"){ $(e).click() }})}, 200)} function click_through_dialogs(button_container_selector, text_match_array, additional_functionality,array_index){if(array_index==undefined){array_index=0} click_ok( button_container_selector, text_match_array[array_index], additional_functionality);if(array_index<(text_match_array.length-1)){setTimeout(function(){click_through_dialogs(button_container_selector,text_match_array,additional_functionality,(array_index+1))},200)}}click_through_dialogs("#main_content form .actions .ui-fieldset-body",["Mass Vet","Mass Feed"]);""",
+                iconKey = "favorite",
+                customBadgeText = "VF",
+                colorKey = "rainbow_red",
+                customColorHex = "#EF233C",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 2
+            ),
+            Bookmarklet(
+                id = "bm-default-ap",
+                name = "AP",
+                code = """(function(){function callback(){(function(${'$'}){var jQuery=${'$'};${'$'}('img.pny').each(function() {
+  src = ${'$'}(this).attr('src');
+  ${'$'}(this).attr('src', src + '&state=adult');
+});})(jQuery.noConflict(true))}var s=document.createElement("script");s.src="https://ajax.googleapis.com/ajax/libs/jquery/3.2.1/jquery.min.js";if(s.addEventListener){s.addEventListener("load",callback,false)}else if(s.readyState){s.onreadystatechange=callback}document.body.appendChild(s);})()""",
+                iconKey = "visibility",
+                customBadgeText = "AP",
+                colorKey = "rainbow_violet",
+                customColorHex = "#7C3AED",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 3
+            ),
+            Bookmarklet(
+                id = "bm-default-pa",
+                name = "PA",
+                code = """(function(){function waitExists(selector,timeoutS=5000){
+const promiseWithTimeout=(promise,timeOutS)=>{
+let timeoutId;
+const timeoutPromise=new Promise((_,reject)=>{
+timeoutId=setTimeout(()=>{
+reject(new Error('Request timed out'));
+},timeOutS);
+});
+return Promise.race([promise,timeoutPromise]);
+};
+return promiseWithTimeout(new Promise(resolve=>{
+if(${'$'}(selector).length>0){
+return resolve(${'$'}(selector));
+}
+const observer=new MutationObserver(mutations=>{
+if (${'$'}(selector).length>0){
+resolve(${'$'}(selector));
+observer.disconnect();
+}
+});
+observer.observe(document.body,{
+childList:true,
+subtree:true
+});
+}),timeoutS);
+}
+async function switchToPrevAccount(){
+ui_action_secLoad('global','header','picker');
+await waitExists('#picker a');
+var curAcocuntId=${'$'}('#acc-picker a').attr('href').match(/usr=([0-9]+)/)[1];
+var accountIds=${'$'}('#picker a').map(function(){return this.getAttribute('onclick').match(/(?<=Account=)([0-9]+)/)[1]}).toArray();
+var prvIndex=accountIds.indexOf(curAcocuntId)-1;
+prvIndex=(prvIndex<0)?accountIds.length + prvIndex:prvIndex;
+ui_action_cmdExec('account_switch',`Account=${'$'}{accountIds[prvIndex]}`,self.form,function(){
+ui_action_load()
+});
+}
+switchToPrevAccount()})()""",
+                iconKey = "pets",
+                customBadgeText = "PA",
+                colorKey = "rainbow_orange",
+                customColorHex = "#FF6B00",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 4
+            ),
+            Bookmarklet(
+                id = "bm-default-na",
+                name = "NA",
+                code = """(function(){function waitExists(selector, timeoutS = 5000) {
+    const promiseWithTimeout = (promise, timeOutS) => {
+        let timeoutId;
+        const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+                reject(new Error('Request timed out'));
+            }, timeOutS);
+        });
+        return Promise.race([promise, timeoutPromise]);
+    };
+
+    return promiseWithTimeout(new Promise(resolve => {
+        if (${'$'}(selector).length > 0) {
+            return resolve(${'$'}(selector));
+        }
+
+        const observer = new MutationObserver(mutations => {
+            if (${'$'}(selector).length > 0) {
+                resolve(${'$'}(selector));
+                observer.disconnect();
+            }
+        });
+
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+    }), timeoutS);
+}
+async function switchToNextAccount() {
+	ui_action_secLoad('global', 'header', 'picker');
+	await waitExists('#picker a');
+	var curAcocuntId = ${'$'}('#acc-picker a').attr('href').match(/usr=([0-9]+)/)[1];
+	var accountIds = ${'$'}('#picker a').map(function(){return this.getAttribute('onclick').match(/(?<=Account=)([0-9]+)/)[1]}).toArray();
+	var nxtIndex = accountIds.indexOf(curAcocuntId) + 1;
+	nxtIndex = (nxtIndex >= accountIds.length) ? 0 : nxtIndex;
+	ui_action_cmdExec('account_switch', `Account=${'$'}{accountIds[nxtIndex]}`, self.form, function() {
+	    ui_action_load()
+	});
+}
+switchToNextAccount()})()""",
+                iconKey = "bolt",
+                customBadgeText = "NA",
+                colorKey = "rainbow_cyan",
+                customColorHex = "#00B4D8",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 5
+            ),
+            Bookmarklet(
+                id = "bm-default-pm",
+                name = "PM",
+                code = """(function(){const M='https://ponyisland.net/#!/?src=store&sub=pony_market',IB=0,LVL=350,ADULT_DAYS=20;const id=()=>${'$'}('#overview .attr:contains("PonyID") + .value').text().trim()||(${'$'}('img.pny').attr('src')||'').match(/pony\/([0-9]+)\?/)?.[1];const lvlOk=()=>Number(${'$'}('#profile .level .value').text().replace(/[^\d.]/g,''))<LVL;function isAdult(){const el=${'$'}('#overview .attr:contains("Birthdate") + .value p');if(!el.length)return false;const ageTitle=(el.attr('title')||'').trim().toLowerCase();if(ageTitle){if(ageTitle.includes('year')||ageTitle.includes('month'))return true;if(ageTitle.includes('hour')||ageTitle.includes('min')||ageTitle.includes('sec'))return false;const w=ageTitle.match(/(\d+)\s*week/);if(w)return Number(w[1])*7>=ADULT_DAYS;const d=ageTitle.match(/(\d+)\s*day/);if(d)return Number(d[1])>=ADULT_DAYS}const iso=el.text().trim();if(/^\d{4}-\d{2}-\d{2}${'$'}/.test(iso)){const born=Date.parse(iso+'T23:59:59Z');if(!isNaN(born))return(Date.now()-born)/86400000>=ADULT_DAYS}return false}function ibOk(p){return new Promise(r=>{${'$'}.ajax({url:'?src=ponies&sub=profile&sec=pedigree&usr=0&pny='+p,cache:false,jsonp:'!',dataType:'jsonp',success:function(d){const o=${'$'}(d.output).ui_render(),v=parseFloat(o.find('.attr:contains("Inbreeding") + .value').text().replace('%','').trim());r(!isNaN(v)&&v<=IB)},error:function(){r(false)}})})}async function main(){const p=id();if(!p||!isAdult()||${'$'}('#profile .maxed li').length!==0||!lvlOk()){window.location.href=M;return}if(await ibOk(p)&&${'$'}('button:has(span:contains("Buy"))').length>0){const pg=(${'$'}('#overview .attr:contains("For Trade") + .value .pg').text()||${'$'}('#main_content .pg').text()).replaceAll(',','').trim();ui_action_cmdExec('pony_buy','PonyID='+p+'&PonyGold='+pg,null,function(){window.location.href=M})}else{window.location.href=M}}main()})();""",
+                iconKey = "store",
+                customBadgeText = "PM",
+                colorKey = "rainbow_magenta",
+                customColorHex = "#EC4899",
+                placement = BookmarkletPlacement.BOTTOM_BAR,
+                order = 6
             )
         )
 

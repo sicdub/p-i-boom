@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,13 +77,13 @@ fun LeftBookmarkletTriangleHandle(
 
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+        shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp,
         modifier = modifier
             .width(20.dp)
-            .height(56.dp)
+            .height(38.dp)
             .onGloballyPositioned { coords ->
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val b = coords.boundsInWindow()
@@ -112,10 +112,10 @@ fun LeftBookmarkletTriangleHandle(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Rounded.PlayArrow,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }

@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
@@ -77,13 +77,13 @@ fun QuicklinksEdgeSwipeHandle(
 
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp,
         modifier = modifier
             .width(20.dp)
-            .height(56.dp)
+            .height(38.dp)
             .onGloballyPositioned { coords ->
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     val b = coords.boundsInWindow()
@@ -114,9 +114,9 @@ fun QuicklinksEdgeSwipeHandle(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Outlined.ChevronLeft,
+                imageVector = Icons.Rounded.ChevronLeft,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp)
             )
         }

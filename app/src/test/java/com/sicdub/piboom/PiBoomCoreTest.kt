@@ -1,15 +1,22 @@
 package com.sicdub.piboom
 
+import com.sicdub.piboom.data.AppRepository
 import com.sicdub.piboom.data.BookmarkletParser
+import com.sicdub.piboom.model.Bookmarklet
+import com.sicdub.piboom.model.PersistedAppState
 import com.sicdub.piboom.notifications.DmNotificationManager
 import com.sicdub.piboom.web.PiAssetCache
 import com.sicdub.piboom.web.PiUrlPolicy
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class PiBoomCoreTest {
 
@@ -83,5 +90,57 @@ class PiBoomCoreTest {
 
         val loggedOutHtml = """<html><body><form><input type="password"></form></body></html>"""
         assertNull(DmNotificationManager.parseUnreadCountFromHtml(loggedOutHtml))
+    }
+
+    @Test
+    fun defaultBookmarkletsAreValidAndCleanlyDecoded() {
+        val defaults = PersistedAppState.defaultBookmarklets()
+        assertTrue(defaults.isNotEmpty())
+        val byName = defaults.associateBy { it.name }
+        assertTrue(byName.keys.containsAll(listOf("CS", "SU", "VF", "AP", "PA", "NA", "PM")))
+
+        defaults.forEach { bm ->
+            val parsed = BookmarkletParser.parse(bm.code)
+            assertNull("Bookmarklet ${bm.name} had parser warning: ${parsed.warning}", parsed.warning)
+            assertFalse("Bookmarklet ${bm.name} still looks URL-encoded", parsed.wasUrlDecoded)
+            assertTrue(parsed.cleanedCode.isNotBlank())
+        }
+
+        assertTrue(byName.getValue("CS").code.contains("""["Schedule"]"""))
+        assertTrue(byName.getValue("VF").code.contains("""["Mass Vet","Mass Feed"]"""))
+        assertTrue(byName.getValue("AP").code.contains("""$('img.pny')"""))
+        assertTrue(byName.getValue("NA").code.contains("""`Account=${'$'}{accountIds[nxtIndex]}`"""))
+        assertTrue(byName.getValue("PA").code.contains("""`Account=${'$'}{accountIds[prvIndex]}`"""))
+        assertTrue(byName.getValue("PM").code.contains("""ui_action_cmdExec('pony_buy','PonyID='+p+'&PonyGold='+pg"""))
+        assertTrue(byName.getValue("PM").code.contains("""/^\d{4}-\d{2}-\d{2}${'$'}/.test(iso)"""))
+    }
+
+    @Test
+    fun appRepositorySeedsDefaultsOnFreshInstallOnlyAndNeverOverwritesExistingBookmarklets() {
+        val tmpDir = Files.createTempDirectory("piboom-repo-test").toFile()
+        try {
+            // 1. Fresh install -> seeds shipped defaults and persists them to disk
+            val freshFile = File(tmpDir, "fresh_state.json")
+            val freshRepo = AppRepository(freshFile)
+            assertTrue(freshFile.exists())
+            assertEquals(PersistedAppState.defaultBookmarklets().size, freshRepo.state.value.bookmarklets.size)
+
+            // 2. Existing install with custom bookmarklet -> update must NOT add or overwrite defaults
+            val existingFile = File(tmpDir, "existing_state.json")
+            val customOnly = PersistedAppState(
+                bookmarklets = listOf(
+                    Bookmarklet(id = "user-1", name = "My Custom", code = "alert(1);", order = 0)
+                )
+            )
+            val testJson = Json { encodeDefaults = true }
+            existingFile.writeText(testJson.encodeToString(customOnly))
+
+            val upgradedRepo = AppRepository(existingFile)
+            assertEquals(1, upgradedRepo.state.value.bookmarklets.size)
+            assertEquals("My Custom", upgradedRepo.state.value.bookmarklets.first().name)
+            assertEquals("alert(1);", upgradedRepo.state.value.bookmarklets.first().code)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
     }
 }

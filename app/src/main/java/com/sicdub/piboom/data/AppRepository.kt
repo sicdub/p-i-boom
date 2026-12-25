@@ -18,24 +18,48 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
-class AppRepository(context: Context) {
-    private val appContext = context.applicationContext
-    private val stateFile = File(appContext.filesDir, "piboom_state_v1.json")
+class AppRepository internal constructor(
+    private val stateFile: File
+) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "piboom_state_v1.json"))
+
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
         encodeDefaults = true
     }
 
-    private val _state = MutableStateFlow(loadState())
+    private val _state = MutableStateFlow(loadOrInitializeState())
     val state: StateFlow<PersistedAppState> = _state.asStateFlow()
 
-    private fun loadState(): PersistedAppState {
-        if (!stateFile.exists()) return PersistedAppState()
+    /**
+     * Loads persisted state on startup.
+     * - Fresh install (no state file yet): seeds the shipped default bookmarklets and persists them immediately
+     *   so future updates recognize existing bookmarklets and never overwrite or re-inject defaults.
+     * - Existing install (state file present): keeps the user's bookmarklets completely untouched (never overwrites
+     *   or merges new defaults when bookmarklets already exist).
+     */
+    private fun loadOrInitializeState(): PersistedAppState {
+        if (!stateFile.exists()) {
+            val fresh = normalizeState(PersistedAppState())
+            persistState(fresh)
+            return fresh
+        }
         return runCatching {
             val loaded = json.decodeFromString<PersistedAppState>(stateFile.readText())
             normalizeState(migrateLegacyQuicklinks(loaded))
         }.getOrElse { PersistedAppState() }
+    }
+
+    private fun persistState(state: PersistedAppState) {
+        val encoded = json.encodeToString(state)
+        stateFile.parentFile?.mkdirs()
+        val tmp = File(stateFile.parentFile, "${stateFile.name}.tmp")
+        tmp.writeText(encoded)
+        if (!tmp.renameTo(stateFile)) {
+            stateFile.writeText(encoded)
+            tmp.delete()
+        }
     }
 
     private fun migrateLegacyQuicklinks(state: PersistedAppState): PersistedAppState {
@@ -81,13 +105,7 @@ class AppRepository(context: Context) {
 
     private fun update(transform: (PersistedAppState) -> PersistedAppState) {
         val next = normalizeState(transform(_state.value))
-        val encoded = json.encodeToString(next)
-        val tmp = File(appContext.filesDir, "piboom_state_v1.json.tmp")
-        tmp.writeText(encoded)
-        if (!tmp.renameTo(stateFile)) {
-            stateFile.writeText(encoded)
-            tmp.delete()
-        }
+        persistState(next)
         _state.value = next
     }
 
